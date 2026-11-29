@@ -251,6 +251,14 @@ var SCRIPTS = [
   var rate = 0.7;
   var showMeaning = false;
   var isRec = false, mediaRec = null, recChunks = [], recMimeType = '';
+  // 2026-11-29(Anuvilia経由のFami依頼: 録音アップロードも単語の保存と同じ見た目で
+  // 進捗を見せる): 録音は専用の保存ボタンがなく、停止後に自動でアップロードされる
+  // ため、フィードバックカード内に控えめな状態表示(リング+%、失敗時は理由+
+  // 「もう一度」)を追加する。再試行に備え、直近のアップロード対象(blob/ファイル名/
+  // 採点モード)を保持しておく。
+  var recUploadState = 'idle'; // idle | uploading | done | error
+  var recUploadPct = 0, recUploadError = null;
+  var recUploadRetryInfo = null; // {blob, fname, message}
   var lastRecDataUrl = '';
   var isPlaying = false;
   var synth = window.speechSynthesis;
@@ -563,8 +571,10 @@ var SCRIPTS = [
     reader.onload = function () {
       lastRecDataUrl = reader.result;
       var evalMode = practiceMode === 'shadow' ? 'shadowing' : 'reading';
+      recUploadState = 'idle'; recUploadError = null; recUploadRetryInfo = null;
       fb.innerHTML = '<div class="card" style="margin-top:10px">'
         + '<audio controls style="width:100%;height:36px" src="' + lastRecDataUrl + '"></audio>'
+        + '<div id="pt-upload-status"></div>'
         + '<div style="display:flex;gap:8px;margin-top:8px">'
         + '<button class="btn btn-secondary" style="flex:1" onclick="PracticeTab.retryRec()">録り直す</button>'
         + '<button class="btn btn-primary" style="flex:1" onclick="PracticeTab.evalRec(\'' + evalMode + '\')">AI評価する</button>'
@@ -573,7 +583,55 @@ var SCRIPTS = [
     };
     reader.readAsDataURL(blob);
   }
-  function retryRec() { recChunks = []; document.getElementById('pt-feedback').innerHTML = ''; }
+  function retryRec() { recChunks = []; recUploadState = 'idle'; recUploadError = null; recUploadRetryInfo = null; document.getElementById('pt-feedback').innerHTML = ''; }
+  // 2026-11-29(Anuvilia経由のFami依頼: 録音アップロードも単語の保存と同じ見た目で
+  // 進捗を出す): 録音には専用の保存ボタンがなく停止後に自動アップロードされるため、
+  // フィードバックカード内(#pt-upload-status)に控えめな状態行を出す。成功時は
+  // チェックを一瞬見せてから消え、失敗時は理由+「もう一度」を残す。
+  function renderUploadStatus() {
+    var el = document.getElementById('pt-upload-status');
+    if (!el) return;
+    if (recUploadState === 'uploading') {
+      el.innerHTML = '<div style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:var(--color-neutral-400)">'
+        + '<span class="btn-spinner" style="color:var(--color-accent-300)"></span><span>録音をアップロード中…（' + recUploadPct + '%）</span></div>';
+    } else if (recUploadState === 'done') {
+      el.innerHTML = '<div style="display:flex;align-items:center;gap:5px;margin-top:8px;font-size:11.5px;color:var(--color-success)">' + S.icon('checkCircle', 13) + '録音を保存しました</div>';
+    } else if (recUploadState === 'error') {
+      el.innerHTML = '<div style="margin-top:8px;padding:8px 10px;background:rgba(var(--color-warning-rgb),.12);border:1px solid var(--color-warning);border-radius:var(--radius-sm)">'
+        + '<div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--color-warning)">' + S.icon('alertTriangle', 12) + '録音のアップロードに失敗しました（' + esc(recUploadError || '') + '）</div>'
+        + '<button class="btn btn-secondary btn-block" style="margin-top:6px;font-size:12px" onclick="PracticeTab.retryRecUpload()">もう一度</button></div>';
+    } else {
+      el.innerHTML = '';
+    }
+  }
+  function uploadRecordingBlob(blob, fname, mode) {
+    recUploadState = 'uploading'; recUploadPct = 0; recUploadError = null; renderUploadStatus();
+    var reader = new FileReader();
+    reader.onload = function () {
+      var b64 = reader.result.split(',')[1];
+      S.apiPutBinary('recordings/' + fname, b64, '🎤 録音: ' + fname, function (pct) {
+        recUploadPct = pct;
+        var pctEl = document.getElementById('pt-upload-status');
+        if (pctEl && recUploadState === 'uploading') {
+          var span = pctEl.querySelector('span:last-child');
+          if (span) span.textContent = '録音をアップロード中…（' + pct + '%）';
+        }
+      }).then(function () {
+        recUploadState = 'done'; renderUploadStatus();
+        setTimeout(function () { if (recUploadState === 'done') { recUploadState = 'idle'; renderUploadStatus(); } }, 1800);
+      }).catch(function (err) {
+        recUploadState = 'error';
+        recUploadError = (err && err.message) ? String(err.message).slice(0, 50) : '不明なエラー';
+        recUploadRetryInfo = { blob: blob, fname: fname, mode: mode };
+        renderUploadStatus();
+      });
+    };
+    reader.readAsDataURL(blob);
+  }
+  function retryRecUpload() {
+    if (!recUploadRetryInfo) return;
+    uploadRecordingBlob(recUploadRetryInfo.blob, recUploadRetryInfo.fname, recUploadRetryInfo.mode);
+  }
   function autoSaveRecording(mode) {
     if (!S.GH_TOKEN) return;
     var totalSize = recChunks.reduce(function (s, c) { return s + c.size; }, 0);
@@ -584,12 +642,7 @@ var SCRIPTS = [
     var pad = function (n) { return String(n).padStart(2, '0'); };
     var ext = mtype.indexOf('mp4') !== -1 ? 'm4a' : mtype.indexOf('ogg') !== -1 ? 'ogg' : 'webm';
     var fname = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '-' + pad(now.getHours()) + '-' + pad(now.getMinutes()) + '-' + openScript.id + '-' + mode + '.' + ext;
-    var reader = new FileReader();
-    reader.onload = function () {
-      var b64 = reader.result.split(',')[1];
-      S.apiPutBinary('recordings/' + fname, b64, '🎤 録音: ' + fname).catch(function () {});
-    };
-    reader.readAsDataURL(blob);
+    uploadRecordingBlob(blob, fname, mode);
   }
 
   function selfEvalButtonsHtml(mode) {
@@ -771,7 +824,7 @@ var SCRIPTS = [
   window.PracticeTab = {
     setCategory: setCategory, toggleEditList: toggleEditList, moveScript: moveScript, toggleHidden: toggleHidden,
     openScript: openScriptDetail, closeScript: closeScript, setMode: setMode, setRate: setRate, toggleMeaning: toggleMeaning,
-    togglePlay: togglePlay, toggleRec: toggleRec, retryRec: retryRec, evalRec: evalRec, selfEval: selfEval,
+    togglePlay: togglePlay, toggleRec: toggleRec, retryRec: retryRec, evalRec: evalRec, selfEval: selfEval, retryRecUpload: retryRecUpload,
     getSentencePool: getSentencePool, pickScriptFor: pickScriptFor,
   };
   App.registerTab('practice', { onShow: renderList });
