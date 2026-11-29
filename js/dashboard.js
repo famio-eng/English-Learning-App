@@ -175,17 +175,19 @@
       }).length;
       // 1日の上限(2026-11-25、vocab.jsのbuildTodayPlanと同じロジック)。ホームの
       // 「単語復習」表示を、期限切れの総数(94のような大きな数字)ではなく今日
-      // 実際にやる分の件数にするため、ここでも同じ計算をミラーする。
+      // 実際にやる分の件数にするため、ここでも同じ計算をミラーする。2026-11-29:
+      // 計算本体(復習/新しい語の別枠上限+期限切れ超過時の自動縮小)はshared.jsの
+      // S.vocabCapPlanに一本化し、vocab.js側と数字がずれないようにした。
       var isNew = function (w) {
         var rc = (progress[w.id] && progress[w.id].reviewCount !== undefined) ? progress[w.id].reviewCount : w.reviewCount;
         return !rc;
       };
       var overdue = dueWords.filter(function (w) { return !isNew(w); });
       var fresh = dueWords.filter(isNew);
-      var cap = (function () { var n = parseInt(localStorage.getItem('vocab_daily_cap') || '', 10); return n > 0 ? n : 20; })();
-      var newCap = (function () { var n = parseInt(localStorage.getItem('vocab_new_cap') || '', 10); return (n >= 0 && !isNaN(n)) ? n : 5; })();
-      var plannedCount = Math.min(overdue.length, cap) + Math.min(fresh.length, Math.max(0, cap - Math.min(overdue.length, cap)), newCap);
-      vocabTodayPlan = { planned: plannedCount, dueTotal: dueWords.length };
+      var cap = (function () { var n = parseInt(localStorage.getItem('vocab_daily_cap') || '', 10); return n > 0 ? n : S.VOCAB_CAP_DEFAULTS.review; })();
+      var newCap = (function () { var n = parseInt(localStorage.getItem('vocab_new_cap') || '', 10); return (n >= 0 && !isNaN(n)) ? n : S.VOCAB_CAP_DEFAULTS.new; })();
+      var planCalc = S.vocabCapPlan(overdue.length, fresh.length, cap, newCap);
+      vocabTodayPlan = { planned: planCalc.reviewPlanned + planCalc.newPlanned, reviewPlanned: planCalc.reviewPlanned, newPlanned: planCalc.newPlanned, dueTotal: dueWords.length };
     }).then(function () { loaded = true; });
   }
 
@@ -670,13 +672,14 @@
     var qs = todayDrillQuestions();
     // 2026-11-25(Famiの指摘「94問って表示されてるけど何したら完了？」への対応):
     // 期限切れの総数をそのまま出すのをやめ、1日の上限を適用した「今日の分」を
-    // 主に、溜まっている総数は小さく添えるだけにする。
+    // 主に、溜まっている総数は小さく添えるだけにする。2026-11-29: 復習/新しい語を
+    // 分けて表示する(「1日20個はしんどい」への対応で枠を分けたため、ここも揃える)。
     var plan = vocabTodayPlan;
     var vocabLabel;
     if (!plan || plan.planned === 0) vocabLabel = '期限分なし・前倒しOK';
     else {
       var remain = Math.max(0, plan.dueTotal - plan.planned);
-      vocabLabel = plan.planned + '問' + (remain > 0 ? '(残り期限切れ' + remain + ')' : '');
+      vocabLabel = '復習' + plan.reviewPlanned + '・新しい語' + plan.newPlanned + (remain > 0 ? '(残り期限切れ' + remain + ')' : '');
     }
     var vocabDone = !!dailyTaskState.vocab;
     return '<div class="card" style="border-color:var(--color-accent);box-shadow:0 8px 28px rgba(var(--color-accent-rgb),.12)">'

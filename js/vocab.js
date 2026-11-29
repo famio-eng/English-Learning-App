@@ -29,19 +29,24 @@
   var vocabSort = { key: 'added', dir: 'desc' };
 
   // 1日の上限(2026-11-25、Famiの依頼: 「94問って表示されてるけど何をしたら完了？」
-  // への対応)。復習期限の来た語が全部で94あっても、1日にやるのはこの件数だけで
-  // よいことにし、残りは翌日以降に少しずつ消化する。新しい語(一度も復習していない語)
-  // の導入数は別枠で上限を設け、復習が溜まっている時に新語まで増やさないようにする。
-  var VOCAB_DAILY_CAP_DEFAULT = 20, VOCAB_NEW_CAP_DEFAULT = 5;
-  function getVocabCap() { var n = parseInt(localStorage.getItem('vocab_daily_cap') || '', 10); return n > 0 ? n : VOCAB_DAILY_CAP_DEFAULT; }
+  // への対応。2026-11-29、Famiの依頼: 「1日20個覚えるのはしんどい、復習と新しい語の
+  // 量を見直して」で復習/新しい語を別枠の上限にし、デフォルトも20→10に下げた)。
+  // 復習期限の来た語が全部で94あっても、1日にやるのはこの件数だけでよいことにし、
+  // 残りは翌日以降に少しずつ消化する。新しい語(一度も復習していない語)の導入数は
+  // 別枠で上限を持ち、期限切れが多い時はS.vocabEffectiveNewCapでさらに自動的に絞る
+  // (計算本体はshared.js、dashboard.jsのホーム表示と数字がずれないよう一本化)。
+  function getVocabCap() { var n = parseInt(localStorage.getItem('vocab_daily_cap') || '', 10); return n > 0 ? n : S.VOCAB_CAP_DEFAULTS.review; }
   function setVocabCap(n) { try { localStorage.setItem('vocab_daily_cap', String(n)); } catch (e) {} }
-  function getVocabNewCap() { var n = parseInt(localStorage.getItem('vocab_new_cap') || '', 10); return n >= 0 && !isNaN(n) ? n : VOCAB_NEW_CAP_DEFAULT; }
+  function getVocabNewCap() { var n = parseInt(localStorage.getItem('vocab_new_cap') || '', 10); return n >= 0 && !isNaN(n) ? n : S.VOCAB_CAP_DEFAULTS.new; }
   function setVocabNewCap(n) { try { localStorage.setItem('vocab_new_cap', String(n)); } catch (e) {} }
 
   var queue = [], qIdx = 0, flipped = false;
   var queueCapped = false; // 今のqueueが1日の上限で絞られたものか(trueなら一周後に「続けますか？」を出す)
   var goalTotal = 0; // 2026-11-26(Famiの依頼: 学習中に残り問数が見えない): 今回のセットの目標語数。
   // queue.lengthは「もっと続ける」で増えるためそのまま使わず、進捗表示の分母はこの値を使う。
+  // goalReview/goalNew・doneReview/doneNewは2026-11-29追加: 復習と新しい語を分けて
+  // 「復習3/10・新しい語1/5」のように出すための内訳(今日の上限で絞ったセットの間だけ使う)。
+  var goalReview = 0, goalNew = 0, doneReview = 0, doneNew = 0;
   var revealCount = 1, revealSolved = false; // progressive-reveal state for the current card
   var sessionState = 'idle'; // idle | running | paused | ended
   var sessionElapsed = 0, sessionStartedAt = null, sessionTimer = null, sessionReviewed = 0;
@@ -176,25 +181,32 @@
     });
   }
   function toQueueItems(list, dir) {
-    return list.map(function (w) { return { word: w, dir: dir === 'random' ? (Math.random() < 0.5 ? 'en2ja' : 'ja2en') : dir }; });
+    // isNewは登録時点(今日の計画に入れた時点)で固定する。applyReviewはreviewCountを
+    // 即座に+1するため、Againで同じ語を再度answer()した時に動的にisNewWord()を
+    // 呼び直すと「新しい語」だったものが2回目以降は「復習」に誤分類されてしまう
+    // (復習3/10・新しい語1/5の内訳がずれる原因になるため、ここで固定する)。
+    return list.map(function (w) { return { word: w, dir: dir === 'random' ? (Math.random() < 0.5 ? 'en2ja' : 'ja2en') : dir, isNew: isNewWord(w) }; });
   }
   function isNewWord(w) { return !w.reviewCount; }
   // 復習期限が来た語のうち、既習(一度は復習済み)のものと、一度も復習していない新語を
   // 分けて数える。94問のように大きな数字が全部「今日やる分」に見えてFamiを驚かせて
   // いた反省から、ホーム表示・セッション開始とも「今日の計画」はこの関数の結果を使う。
+  // 復習と新しい語は別枠の上限を持つ(2026-11-29、「1日20個はしんどい」への対応。
+  // 以前は新しい語が復習枠の残りにしか入れなかったが、今は完全に独立した枠にした)。
   function buildTodayPlan(pool) {
     var today = S.todayStr();
     var due = pool.filter(function (w) { return !w.nextReview || w.nextReview <= today; });
     var overdue = due.filter(function (w) { return !isNewWord(w); });
     var fresh = due.filter(isNewWord);
     var cap = getVocabCap(), newCap = getVocabNewCap();
-    var reviewPart = sortForQueue(overdue).slice(0, cap);
-    var remaining = Math.max(0, cap - reviewPart.length);
-    var newPart = sortForQueue(fresh).slice(0, Math.min(newCap, remaining));
+    var planCalc = S.vocabCapPlan(overdue.length, fresh.length, cap, newCap);
+    var reviewPart = sortForQueue(overdue).slice(0, planCalc.reviewPlanned);
+    var newPart = sortForQueue(fresh).slice(0, planCalc.newPlanned);
     return {
       planned: reviewPart.concat(newPart),
+      reviewPlanned: reviewPart.length, newPlanned: newPart.length,
       dueTotal: due.length, overdueTotal: overdue.length, freshTotal: fresh.length,
-      cap: cap, newCap: newCap,
+      cap: cap, newCap: newCap, newCapEff: planCalc.newCapEff,
     };
   }
   // capped=trueの時だけ1日の上限を適用する(ホームの「今日の1セット」からの開始、
@@ -203,14 +215,17 @@
   function buildQueue(targetWords, dir, capped) {
     var source = targetWords;
     queueCapped = false;
+    goalReview = 0; goalNew = 0; doneReview = 0; doneNew = 0;
     if (capped) {
       var plan = buildTodayPlan(targetWords);
       source = plan.planned;
       queueCapped = plan.planned.length < plan.dueTotal;
+      goalReview = plan.reviewPlanned; goalNew = plan.newPlanned;
     }
     queue = toQueueItems(sortForQueue(source), dir);
     qIdx = 0; flipped = false; revealCount = 1; revealSolved = false; sessionReviewed = 0;
     goalTotal = queue.length;
+    answerLocked = false;
   }
   // 上限で止まった後に「もっと続ける」を選んだ時だけ呼ぶ。既にqueueにある語を除いた
   // 残りの期限切れ分を追記する(qIdx/sessionReviewed/タイマーには触れず、セッションを
@@ -260,16 +275,34 @@
     if (!S.GH_TOKEN) return;
     S.apiPutJson('records/vocab-stats.json', function () { return getDailyStats(); }, '📊 vocab stats: ' + S.todayStr()).catch(function () {});
   }
-  function markDailyTask(key, doneCount) {
-    if (!S.GH_TOKEN) return;
-    S.apiPutJson('data/progress.json', function (obj) {
-      obj = obj || {};
-      if (!obj.dailyTasks) obj.dailyTasks = {};
-      if (!obj.dailyTasks[S.todayStr()]) obj.dailyTasks[S.todayStr()] = {};
-      obj.dailyTasks[S.todayStr()][key] = true;
-      if (key === 'vocab' && doneCount !== undefined) obj.dailyTasks[S.todayStr()].vocabDoneCount = doneCount;
-      return obj;
-    }, '✅ タスク完了: ' + key).catch(function () {});
+  // 2026-11-29(Famiの指摘「20個やったのにノルマクリアと見なされない」の調査): この
+  // 保存(data/progress.jsonのdailyTasks)が原因不明のまま黙って失敗し、ホーム側の
+  // 「今日やった」判定(dailyTaskState.vocab)だけが立たなかったことが実際の原因だった
+  // (同じセッションのvocab.json保存(saveToGitHub)は成功していたため、復習自体は
+  // 正しく進んでいた)。apiPutJson自体に409の自動再試行はあるが、それでも失敗した
+  // 場合にここで完全に握りつぶしていたのを直す: 短い間隔であと2回まで再試行し、
+  // それでも失敗したら黙って捨てずトーストで知らせる。
+  function markDailyTask(key, doneCount, extra) {
+    if (!S.GH_TOKEN) return Promise.resolve();
+    function attempt(retriesLeft) {
+      return S.apiPutJson('data/progress.json', function (obj) {
+        obj = obj || {};
+        var today = S.todayStr();
+        if (!obj.dailyTasks) obj.dailyTasks = {};
+        if (!obj.dailyTasks[today]) obj.dailyTasks[today] = {};
+        obj.dailyTasks[today][key] = true;
+        if (key === 'vocab' && doneCount !== undefined) obj.dailyTasks[today].vocabDoneCount = doneCount;
+        if (extra) { for (var k in extra) obj.dailyTasks[today][k] = extra[k]; }
+        return obj;
+      }, '✅ タスク完了: ' + key).catch(function (err) {
+        if (retriesLeft > 0) {
+          return new Promise(function (resolve) { setTimeout(resolve, 600); }).then(function () { return attempt(retriesLeft - 1); });
+        }
+        var reason = (err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー';
+        App.toast('今日の記録（' + key + '）の保存に失敗しました（' + reason + '）');
+      });
+    }
+    return attempt(2);
   }
 
   function speakWord(text) { synth.cancel(); var u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.85; synth.speak(u); }
@@ -489,7 +522,7 @@
   // 1日の上限設定(2026-11-25追加)。プリセットのチップから選ぶだけのシンプルな形。
   function capOptionsHtml() {
     var cur = getVocabCap();
-    return [10, 20, 30, 50].map(function (n) {
+    return [5, 10, 15, 20].map(function (n) {
       return '<button class="seg-opt" data-active="' + (cur === n) + '" onclick="VocabTab.setCapOption(' + n + ')">' + n + '問</button>';
     }).join('');
   }
@@ -515,14 +548,20 @@
   // 一通り終えたか」を正しく表す。queueCappedがtrueの間(=1日の上限内)だけ「今日の
   // ノルマ」という言い方にし、もっと続ける/Again後の周回ではただの進捗(x/y)として
   // 表示する(上限判定とずれた言い方にならないように)。
+  // 2026-11-29(Famiの依頼: 復習と新しい語を分けて表示): queueCapped中は combined な
+  // 「あとN問」ではなく「復習3/10・新しい語1/5」の内訳で出し、両方終えたら達成表示。
   function progressBarHtml() {
     if (!goalTotal) return '';
-    var remain = Math.max(0, goalTotal - qIdx);
     var pct = Math.min(100, Math.round(qIdx / goalTotal * 100));
-    var label = queueCapped
-      ? (remain > 0 ? 'あと<b style="color:var(--color-text)">' + remain + '問</b>で今日のノルマ達成'
-        : '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--color-success)">' + S.icon('checkCircle', 13) + '今日のノルマ達成</span>')
-      : qIdx + ' / ' + goalTotal + '問';
+    var label;
+    if (queueCapped && (goalReview || goalNew)) {
+      var bothDone = doneReview >= goalReview && doneNew >= goalNew;
+      label = bothDone
+        ? '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--color-success)">' + S.icon('checkCircle', 13) + '今日のノルマ達成</span>'
+        : '復習 <b style="color:var(--color-text)">' + doneReview + '/' + goalReview + '</b>・新しい語 <b style="color:var(--color-text)">' + doneNew + '/' + goalNew + '</b>';
+    } else {
+      label = qIdx + ' / ' + goalTotal + '問';
+    }
     return '<div style="margin-top:8px;padding:0 2px">'
       + '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;color:var(--color-neutral-400)"><span>' + label + '</span><span>' + qIdx + '/' + goalTotal + '</span></div>'
       + '<div style="height:6px;border-radius:3px;background:var(--color-neutral-700);margin-top:5px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--color-accent);border-radius:3px;transition:width .3s ease"></div></div>'
@@ -538,9 +577,14 @@
       var pool = poolByLevelAndScript();
       var plan = buildTodayPlan(pool);
       var remainAfterToday = Math.max(0, plan.dueTotal - plan.planned.length);
+      // 2026-11-29(Famiの依頼): 復習と新しい語を分けて出す。期限切れが多くて新しい語の
+      // 上限が自動で絞られた時(newCapEff<newCap)は、その理由も一言添える。
       var planLine = plan.planned.length
-        ? '今日の分 <b style="color:var(--color-text)">' + plan.planned.length + '語</b>' + (remainAfterToday > 0 ? '（残り期限切れ' + remainAfterToday + '）' : '')
+        ? '今日の分 復習<b style="color:var(--color-text)">' + plan.reviewPlanned + '語</b>・新しい語<b style="color:var(--color-text)">' + plan.newPlanned + '語</b>'
+          + (remainAfterToday > 0 ? '（残り期限切れ' + remainAfterToday + '）' : '')
         : '今日の期限切れはありません';
+      var newCapNote = (plan.newCapEff < plan.newCap)
+        ? '<div style="font-size:11px;color:var(--color-warning);margin-top:2px">期限切れが多いため、新しい語を今日は' + plan.newCapEff + '語までに自動で絞っています</div>' : '';
       html += '<div class="card"><div class="card-kicker">学習セッションの設定</div>'
         + '<div style="margin-top:10px"><div style="font-size:12px;color:var(--color-neutral-400)">レベルカテゴリ</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + levelChipsHtml() + '</div></div>'
         + '<div style="margin-top:10px"><div style="font-size:12px;color:var(--color-neutral-400)">ダイアグラム</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + weakChipHtml() + filterChipsHtml() + '</div></div>'
@@ -549,7 +593,7 @@
         + '<div style="font-size:11px;color:var(--color-neutral-500);margin-top:4px">部分ヒント式は「日→英」出題のときだけ有効です</div></div>'
         + '<div style="margin-top:10px"><div style="font-size:12px;color:var(--color-neutral-400)">1日の上限（復習）</div><div class="seg" style="display:flex;margin-top:6px">' + capOptionsHtml() + '</div></div>'
         + '<div style="margin-top:10px"><div style="font-size:12px;color:var(--color-neutral-400)">1日の上限（新しい語）</div><div class="seg" style="display:flex;margin-top:6px">' + newCapOptionsHtml() + '</div></div>'
-        + '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid var(--color-neutral-700);font-size:12px;color:var(--color-accent-300)">' + planLine + '</div>'
+        + '<div style="display:flex;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid var(--color-neutral-700);font-size:12px;color:var(--color-accent-300)">' + planLine + '</div>' + newCapNote
         + '<div style="font-size:11px;color:var(--color-neutral-500);margin-top:2px">' + pool.length + '語が対象（うち期限切れ' + plan.dueTotal + '）。溜まった分は翌日以降に少しずつ消化します</div>'
         + '<button class="btn btn-primary btn-block" style="margin-top:10px" onclick="VocabTab.startSession()">Start</button></div>';
     } else if (sessionState === 'ended') {
@@ -778,7 +822,7 @@
   function endSession() {
     sessionElapsed = currentSessionMs(); sessionStartedAt = null; sessionState = 'ended'; stopSessionTick();
     if (sessionReviewed > 0) {
-      markDailyTask('vocab', sessionReviewed);
+      markDailyTask('vocab', sessionReviewed, { vocabReviewDone: doneReview, vocabNewDone: doneNew, vocabReviewGoal: goalReview, vocabNewGoal: goalNew });
       saveStatsToGitHub();
       saveToGitHub();
     }
@@ -812,15 +856,29 @@
     if (flipped && item && item.dir === 'ja2en') speakWord(item.word.word);
     else if (!flipped && item && item.dir === 'en2ja') setTimeout(function () { speakWord(item.word.word); }, 250);
   }
+  // OK/完璧の時はcommitまで380msの光らせ演出がある。その間にボタンを連打(特に
+  // すばやい2回タップ)すると、同じitem(当時のqueue[qIdx])を参照したcommitが
+  // 2回走ってqIdxが二重に進み、復習/新しい語の内訳がずれる恐れがあったため、
+  // commit完了まで次のanswer()を無視するガードを置く(2026-11-29、内訳カウンタ
+  // 追加時に発見)。
+  var answerLocked = false;
   function answer(q) {
+    if (answerLocked) return;
     var item = queue[qIdx];
     if (!item) return;
+    answerLocked = true;
     var commit = function () {
       applyReview(item.word.id, q);
       sessionReviewed++;
       if (q === 0) { queue.push(queue.splice(qIdx, 1)[0]); }
-      else qIdx++;
+      else {
+        qIdx++;
+        // qIdxと同じく「Againで戻した分」は数えず、本当に完了した時だけ内訳(復習/
+        // 新しい語)を進める(進捗バーの「復習3/10・新しい語1/5」用)。
+        if (item.isNew) doneNew++; else doneReview++;
+      }
       flipped = false; revealCount = 1; revealSolved = false;
+      answerLocked = false;
       renderReview();
     };
     // OK/完璧の正解時だけ、次のカードに進む前にカードを一瞬光らせる。ボックスシャドウ

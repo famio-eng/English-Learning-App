@@ -17,6 +17,28 @@
   function fixedDay() { return localStorage.getItem('fixed_session_day') || '土'; }
   function setFixedDay(d) { localStorage.setItem('fixed_session_day', d); dayPickerOpen = false; render(); }
 
+  // 単語帳の1日の上限(復習/新しい語)をマイページから変えられるようにする(2026-11-29、
+  // Famiの依頼「上限の数はマイページで変えられるように」)。実体(localStorage)は
+  // vocab.jsの単語帳タブの設定チップと同じキーを共有するので、どちらで変えても
+  // 両方に反映される。プリセット値もvocab.js側と揃える。
+  function getVocabCap() { var n = parseInt(localStorage.getItem('vocab_daily_cap') || '', 10); return n > 0 ? n : S.VOCAB_CAP_DEFAULTS.review; }
+  function getVocabNewCap() { var n = parseInt(localStorage.getItem('vocab_new_cap') || '', 10); return (n >= 0 && !isNaN(n)) ? n : S.VOCAB_CAP_DEFAULTS.new; }
+  function setVocabCap(n) { try { localStorage.setItem('vocab_daily_cap', String(n)); } catch (e) {} render(); }
+  function setVocabNewCap(n) { try { localStorage.setItem('vocab_new_cap', String(n)); } catch (e) {} render(); }
+  function capChipsHtml(options, cur, suffix, onclickFn) {
+    return options.map(function (n) {
+      var active = cur === n;
+      return '<button class="seg-opt" data-active="' + active + '" onclick="ProfileTab.' + onclickFn + '(' + n + ')">' + n + suffix + '</button>';
+    }).join('');
+  }
+  function vocabCapCardHtml() {
+    return '<div class="card" style="margin-top:10px"><div class="card-kicker">単語帳: 1日の上限</div>'
+      + '<div style="font-size:11.5px;color:var(--color-neutral-500);margin-top:2px">期限切れの復習が溜まっている間は、新しい語の導入数をこの設定より自動で絞ります</div>'
+      + '<div style="margin-top:10px"><div style="font-size:12px;color:var(--color-neutral-400)">復習</div><div class="seg" style="display:flex;margin-top:6px">' + capChipsHtml([5, 10, 15, 20], getVocabCap(), '問', 'setVocabCap') + '</div></div>'
+      + '<div style="margin-top:10px"><div style="font-size:12px;color:var(--color-neutral-400)">新しい語</div><div class="seg" style="display:flex;margin-top:6px">' + capChipsHtml([0, 3, 5, 10], getVocabNewCap(), '語', 'setVocabNewCap') + '</div></div>'
+      + '</div>';
+  }
+
   function rowHtml(label, value, opts) {
     opts = opts || {};
     var onclick = opts.onclick ? ' onclick="' + opts.onclick + '"' : '';
@@ -64,6 +86,7 @@
       + rowHtml('連携状態', S.GH_TOKEN ? 'GitHub連携済み' : '未連携（?gh=トークンが必要）')
       + rowHtml('ヘルプ', 'LEARNING_PLAN.md参照')
       + '</div>';
+    html += vocabCapCardHtml();
     html += geminiKeyCardHtml();
 
     html += '<button class="btn btn-ghost btn-block" style="margin-top:4px" onclick="ProfileTab.logout()">ログアウト</button>';
@@ -108,6 +131,7 @@
   window.ProfileTab = {
     openDayPicker: function () { dayPickerOpen = true; render(); }, setFixedDay: setFixedDay, logout: logout,
     openGeminiKeyEdit: openGeminiKeyEdit, cancelGeminiKeyEdit: cancelGeminiKeyEdit, saveGeminiKey: saveGeminiKey,
+    setVocabCap: setVocabCap, setVocabNewCap: setVocabNewCap,
   };
   App.registerTab('profile', { onShow: render });
 })();

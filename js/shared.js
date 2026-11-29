@@ -430,6 +430,24 @@
     });
   }
 
+  // 単語帳の1日の上限計算(復習と新しい語を別枠にする、2026-11-29のFami依頼)。
+  // vocab.js(実際のセッション)とdashboard.js(ホームの今日の計画プレビュー)が
+  // 別々に同じ計算を実装すると将来ずれる(実際、以前はそうなっていた)ため、ここに
+  // 一本化し、両方からS.vocabCapPlanを呼ぶ形にする。期限切れの復習が多い時は新しい
+  // 語の導入数を自動で絞る: 50件以上なら新しい語0、20件以上なら新しい語は最大3語
+  // までに制限する(それ未満は設定どおり)。
+  var VOCAB_CAP_DEFAULTS = { review: 10, new: 5 };
+  var VOCAB_OVERDUE_SEVERE = 50, VOCAB_OVERDUE_MODERATE = 20, VOCAB_OVERDUE_MODERATE_NEW_CAP = 3;
+  function vocabEffectiveNewCap(newCap, overdueCount) {
+    if (overdueCount >= VOCAB_OVERDUE_SEVERE) return 0;
+    if (overdueCount >= VOCAB_OVERDUE_MODERATE) return Math.min(newCap, VOCAB_OVERDUE_MODERATE_NEW_CAP);
+    return newCap;
+  }
+  function vocabCapPlan(overdueCount, freshCount, cap, newCap) {
+    var newCapEff = vocabEffectiveNewCap(newCap, overdueCount);
+    return { reviewPlanned: Math.min(overdueCount, cap), newPlanned: Math.min(freshCount, newCapEff), newCapEff: newCapEff };
+  }
+
   global.Shared = {
     GH_TOKEN: GH_TOKEN,
     GEM_KEY: GEM_KEY,
@@ -450,5 +468,8 @@
     parseJsonFromModelText: parseJsonFromModelText,
     todayStr: todayStr,
     icon: icon,
+    VOCAB_CAP_DEFAULTS: VOCAB_CAP_DEFAULTS,
+    vocabEffectiveNewCap: vocabEffectiveNewCap,
+    vocabCapPlan: vocabCapPlan,
   };
 })(window);
