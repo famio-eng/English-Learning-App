@@ -49,6 +49,58 @@
   var wordDetailId = null;
   var wordFormOpen = false, wordFormMode = 'new', wordFormId = null;
 
+  // 2026-11-29(Famiの指摘「ボタンが反応しない、押してもリアクションがない」の調査):
+  // 単語の保存(新規登録・編集)ボタンが、AI生成やGitHubへの保存中も見た目が一切変わら
+  // ないまま数秒〜十数秒かかっていたことが主因と判明。押した瞬間の反応が無いため、
+  // 反応していないと思って連打してしまう(保存のGET→PUTが競合し409になる余地もあった)。
+  // ボタン内に回転リング+経過秒数+段階(AI生成中/取得中/保存中/再試行中)を出し、保存中は
+  // ボタンを無効化して連打自体を防ぐ。10秒以上かかったら「時間がかかっています」の
+  // 案内とキャンセル導線も出す(Famiの追加依頼)。
+  var wordSaving = false, wordSaveStage = '', wordSaveRetryCount = 0, wordSaveStartedAt = null;
+  var wordSaveError = null, wordSaveTimer = null, wordSaveSlow = false;
+
+  function wordSaveElapsedSec() { return wordSaveStartedAt ? Math.floor((Date.now() - wordSaveStartedAt) / 1000) : 0; }
+  // タイマーのためだけに保存フォーム全体をrenderWordForm()で作り直すと、入力中の
+  // フォーム値やフォーカスが失われてしまう(2026-11-25に単語帳の別箇所で直した
+  // 「全体再描画でスクロール位置が飛ぶ」不具合と同根)。経過秒数は専用のノードの
+  // テキストだけを書き換える。
+  function tickWordSaveElapsed() {
+    var el = document.getElementById('vt-save-elapsed');
+    if (el) el.textContent = wordSaveElapsedSec() + '秒経過';
+    if (!wordSaveSlow && wordSaveElapsedSec() >= 10) { wordSaveSlow = true; renderWordSaveArea(); }
+  }
+  function startWordSaveTick() { clearInterval(wordSaveTimer); wordSaveTimer = setInterval(tickWordSaveElapsed, 1000); }
+  function stopWordSaveTick() { clearInterval(wordSaveTimer); wordSaveTimer = null; }
+  function wordSaveStageLabel(stage, attempt) {
+    if (stage === 'ai') return 'AIが情報を生成中';
+    if (stage === 'retry') return '再試行中（' + (attempt + 1) + '回目）';
+    if (stage === 'save') return '2/2 保存中';
+    if (stage === 'fetch') return '1/2 最新の状態を取得中';
+    return '処理中';
+  }
+  function beginWordSave(stage) {
+    wordSaving = true; wordSaveStage = stage || 'fetch'; wordSaveRetryCount = 0;
+    wordSaveStartedAt = Date.now(); wordSaveError = null; wordSaveSlow = false;
+    renderWordSaveArea(); startWordSaveTick();
+  }
+  // S.apiPutJsonのonProgressコールバックとして渡す。全体の再描画はせず、ボタン内の
+  // ラベル(#vt-save-label)だけを書き換える(上のタイマーと同じ理由)。
+  function onWordSaveProgress(stage, attempt) {
+    wordSaveStage = stage; wordSaveRetryCount = attempt;
+    var labelEl = document.getElementById('vt-save-label');
+    if (labelEl) labelEl.textContent = wordSaveStageLabel(stage, attempt) + '…';
+  }
+  function endWordSaveSuccess() { wordSaving = false; stopWordSaveTick(); }
+  function endWordSaveFailure(err) {
+    wordSaving = false; stopWordSaveTick();
+    wordSaveError = (err && err.message) ? String(err.message).slice(0, 60) : '不明なエラー';
+    renderWordSaveArea();
+  }
+  // 「キャンセル」は進行中のリクエストを本当には中断しない(バックグラウンドで
+  // 終わらせる)。GET→PUTはshaの比較で安全に保たれるため、UI上だけ保存中表示を
+  // 解除してフォームを操作可能に戻す(それ以上待ちたくない場合の逃げ道として)。
+  function cancelWordSave() { wordSaving = false; stopWordSaveTick(); wordSaveError = null; renderWordSaveArea(); }
+
   // ── localStorage progress (ported: getProgress / saveProgressSilent) ──
   function getProgress() { try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}'); } catch (e) { return {}; } }
   function saveProgressSilent() {
@@ -194,7 +246,15 @@
         level: w.level, otherMeanings: w.otherMeanings, usageTips: w.usageTips, collocations: w.collocations,
         interval: w.interval, nextReview: w.nextReview, reviewCount: w.reviewCount, streak: w.streak, missCount: w.missCount || 0, lastMissed: w.lastMissed || '' };
     }) };
-    return S.apiPutJson('data/vocab.json', function () { return vocabData; }, '📚 単語帳進捗保存: ' + S.todayStr()).catch(function () {});
+    // 2026-11-29(Famiの指摘調査): 以前はエラーを完全に握りつぶしており、復習の進捗が
+    // 保存されなくても気づけなかった(候補2「保存の失敗を黙って捨てている」に該当)。
+    // セッション終了自体はブロックせず(この保存を待たせない)、失敗した時だけ
+    // トーストで知らせる。
+    return S.apiPutJson('data/vocab.json', function () { return vocabData; }, '📚 単語帳進捗保存: ' + S.todayStr())
+      .catch(function (err) {
+        var reason = (err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー';
+        App.toast('単語帳の進捗保存に失敗しました（' + reason + '）');
+      });
   }
   function saveStatsToGitHub() {
     if (!S.GH_TOKEN) return;
@@ -795,12 +855,14 @@
       + (w.personalNote ? '<div class="card" style="margin-top:8px;background:rgba(var(--color-accent-rgb),.1)"><div class="card-kicker" style="color:var(--color-accent)">自分のメモ</div><div style="font-size:13px;margin-top:4px;line-height:1.6">' + esc(w.personalNote).replace(/\n/g, '<br>') + '</div></div>' : '')
       + '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-secondary" style="flex:1" onclick="VocabTab.openEditWord(\'' + w.id + '\')">Edit</button>'
       + '<button class="btn btn-ghost" style="flex:1" onclick="VocabTab.closeDetail()">Close</button></div>'
-      + '<button style="width:100%;margin-top:8px;padding:9px;border-radius:var(--radius-sm);border:1px solid var(--color-error);background:transparent;color:var(--color-error);font-size:12.5px;cursor:pointer" onclick="VocabTab.deleteWord(\'' + w.id + '\')">この単語を削除</button>';
+      + '<button id="vt-delete-btn" style="width:100%;margin-top:8px;padding:9px;border-radius:var(--radius-sm);border:1px solid var(--color-error);background:transparent;color:var(--color-error);font-size:12.5px;cursor:pointer" onclick="VocabTab.deleteWord(\'' + w.id + '\')">この単語を削除</button>';
   }
 
-  function openNewWord() { wordFormMode = 'new'; wordFormId = null; wordFormOpen = true; renderList(); }
-  function openEditWord(id) { wordFormMode = 'edit'; wordFormId = id; wordDetailId = null; wordFormOpen = true; renderList(); }
-  function closeWordForm() { wordFormOpen = false; renderList(); }
+  // フォームを開き直す時は、前回の保存失敗表示やタイマーが残らないようにする。
+  function resetWordSaveState() { wordSaving = false; wordSaveError = null; wordSaveSlow = false; stopWordSaveTick(); }
+  function openNewWord() { wordFormMode = 'new'; wordFormId = null; wordFormOpen = true; resetWordSaveState(); renderList(); }
+  function openEditWord(id) { wordFormMode = 'edit'; wordFormId = id; wordDetailId = null; wordFormOpen = true; resetWordSaveState(); renderList(); }
+  function closeWordForm() { wordFormOpen = false; resetWordSaveState(); renderList(); }
   function renderWordForm() {
     var w = wordFormId ? words.find(function (x) { return x.id === wordFormId; }) : null;
     var el = document.getElementById('tab-vocab');
@@ -818,9 +880,42 @@
         var active = levelSel.indexOf(l) !== -1;
         return '<button onclick="VocabTab.toggleFormLevel(\'' + l + '\')" data-lvl="' + esc(l) + '" style="padding:6px 11px;border-radius:999px;font-size:11.5px;border:1px solid ' + (active ? 'var(--color-accent)' : 'var(--color-neutral-700)') + ';background:' + (active ? 'var(--color-accent-800)' : 'transparent') + ';color:' + (active ? 'var(--color-text)' : 'var(--color-neutral-300)') + '">' + esc(l) + '</button>';
       }).join('') + '</div>'
-      + '<div id="vt-form-status" style="font-size:12px;color:var(--color-neutral-400);min-height:16px;margin-top:8px"></div>'
-      + '<button class="btn btn-primary btn-block" style="margin-top:8px" onclick="VocabTab.saveWordForm()">保存する</button>';
+      + '<div id="vt-save-area">' + wordSaveAreaHtml() + '</div>';
     el.dataset.formLevels = JSON.stringify(levelSel);
+  }
+  // 2026-11-29: 保存中・失敗時の表示更新のたびにrenderWordForm()全体を呼ぶと、
+  // フォームのinput/textareaごと作り直されてそれまでの入力値が消えてしまう
+  // (「もう一度」を押しても入力が空のまま検証エラーになり、何も起きていないように
+  // 見える不具合になっていた)。保存エリアの#vt-save-areaだけを差し替えることで、
+  // 入力中の値やカーソル位置に影響を与えない。
+  function renderWordSaveArea() {
+    var el = document.getElementById('vt-save-area');
+    if (el) el.innerHTML = wordSaveAreaHtml();
+  }
+  function wordSaveSlowNoticeHtml() {
+    return '<div style="margin-top:8px;padding:8px 10px;background:rgba(var(--color-warning-rgb),.12);border:1px solid var(--color-warning);border-radius:var(--radius-sm)">'
+      + '<div style="font-size:11.5px;color:var(--color-warning)">時間がかかっています</div>'
+      + '<div style="display:flex;gap:6px;margin-top:6px">'
+      + '<button class="btn btn-ghost" style="flex:1;font-size:12px" onclick="VocabTab.cancelWordSave()">キャンセル</button>'
+      + '<button class="btn btn-secondary" style="flex:1;font-size:12px" onclick="VocabTab.retryWordSaveNow()">もう一度</button>'
+      + '</div></div>';
+  }
+  // 保存ボタンの状態(待機/保存中/失敗)をまとめて出す。保存中はボタン内に回転リング+
+  // 経過秒数+段階ラベルを出し、ボタン自体をdisabledにして連打できないようにする
+  // (Famiの指摘「ボタンが反応しない」の対策、押した瞬間から明確に見た目が変わる)。
+  function wordSaveAreaHtml() {
+    if (wordSaving) {
+      return '<button class="btn btn-primary btn-block" style="margin-top:8px" disabled>'
+        + '<span class="btn-spinner"></span><span id="vt-save-label">' + esc(wordSaveStageLabel(wordSaveStage, wordSaveRetryCount)) + '…</span></button>'
+        + '<div id="vt-save-elapsed" style="font-size:11px;color:var(--color-neutral-500);text-align:center;margin-top:4px">' + wordSaveElapsedSec() + '秒経過</div>'
+        + (wordSaveSlow ? wordSaveSlowNoticeHtml() : '');
+    }
+    if (wordSaveError) {
+      return '<div style="margin-top:8px;padding:8px 10px;background:rgba(var(--color-warning-rgb),.12);border:1px solid var(--color-warning);border-radius:var(--radius-sm)">'
+        + '<div style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--color-warning)">' + S.icon('alertTriangle', 13) + esc(wordSaveError) + '</div>'
+        + '<button class="btn btn-primary btn-block" style="margin-top:8px" onclick="VocabTab.saveWordForm()">もう一度</button></div>';
+    }
+    return '<button class="btn btn-primary btn-block" style="margin-top:8px" onclick="VocabTab.saveWordForm()">保存する</button>';
   }
   function field(id, label, val, ph) {
     return '<label style="display:flex;flex-direction:column;gap:4px;margin-top:10px"><span style="font-size:12px;color:var(--color-neutral-400)">' + label + '</span>'
@@ -844,7 +939,11 @@
     });
   }
 
+  // 「もう一度」(10秒以上かかった時の案内から)は、進行中の保存をUI上だけ打ち切って
+  // から改めて呼び直す(進行中のまま重ねて呼ぶと二重送信になるため)。
+  function retryWordSaveNow() { cancelWordSave(); saveWordForm(); }
   function saveWordForm() {
+    if (wordSaving) return; // 連打対策(ボタン自体もdisabledだが、保険として二重入室を防ぐ)
     var wordVal = (document.getElementById('vt-f-word').value || '').trim();
     var meaningVal = (document.getElementById('vt-f-meaning').value || '').trim();
     var pronVal = (document.getElementById('vt-f-pron').value || '').trim();
@@ -854,27 +953,33 @@
     var collocationsVal = collocationsRaw ? collocationsRaw.split(/[\/、,，]/).map(function (s) { return s.trim(); }).filter(Boolean) : [];
     var el = document.getElementById('tab-vocab');
     var levelVal = JSON.parse(el.dataset.formLevels || '[]');
-    var st = document.getElementById('vt-form-status');
-    if (!wordVal) { st.textContent = '単語を入力してください'; return; }
+    if (!wordVal) { wordSaveError = '単語を入力してください'; renderWordSaveArea(); return; }
 
     var needsAI = !meaningVal || !exampleVal;
     // pos/exampleJa/contrast/pitfallは手動フォームに入力欄がないため、AI生成時のみ
     // 埋める(2026-11-22、Famiの依頼#5: 今後追加される語にも同じ形式を)。
     var proceed = function (meaning, example, pron, level, usageTips, collocations, pos, exampleJa, contrast, pitfall) {
+      beginWordSave('fetch');
+      var action;
       if (wordFormMode === 'edit' && wordFormId) {
         var patch = { word: wordVal, meaning: meaning, example: example, pron: pron, level: level.length ? level : levelVal, usageTips: usageTips, collocations: collocations };
         if (pos) patch.pos = pos;
         if (exampleJa) patch.exampleJa = exampleJa;
         if (contrast) patch.contrast = contrast;
         if (pitfall) patch.pitfall = pitfall;
-        persistWordPatch(wordFormId, patch, st);
+        action = persistWordPatch(wordFormId, patch, onWordSaveProgress);
       } else {
-        submitNewWord(wordVal, meaning, example, pron, level.length ? level : levelVal, usageTips, collocations, st, pos, exampleJa, contrast, pitfall);
+        action = submitNewWord(wordVal, meaning, example, pron, level.length ? level : levelVal, usageTips, collocations, onWordSaveProgress, pos, exampleJa, contrast, pitfall);
       }
+      action.then(function () {
+        endWordSaveSuccess();
+        App.toast((wordFormMode === 'edit' ? '「' + wordVal + '」を更新しました' : '「' + wordVal + '」を追加しました'), 'success');
+        wordFormOpen = false; renderList();
+      }).catch(endWordSaveFailure);
     };
 
     if (needsAI && S.GEM_KEY) {
-      st.textContent = 'AIが情報を生成中…';
+      beginWordSave('ai');
       var prompt = '以下の英単語/熟語についてビジネス英語学習者向けの情報をJSONのみで返してください。説明文は不要です。\n単語: ' + wordVal + '\n\n'
         + '{"pron":"IPA発音記号","pos":"品詞(名詞/動詞/形容詞/副詞/熟語 等、短く)","meaning":"日本語の意味（簡潔に）","example":"ビジネスシーンでの英語例文","exampleJa":"その例文の日本語訳","level":["難易度カテゴリ（ビジネス英語/TOEIC800/TOEIC900+/医療等）"],"usageTips":"使い方のコツ（日本語1文）","collocations":["よく使う表現1","よく使う表現2"],"contrast":"似た語との違い(自然な比較対象があれば1文、無ければ空文字)","pitfall":"間違えやすい点(あれば1文、無ければ空文字)"}';
       S.callGeminiText([{ text: prompt }], { temperature: 0.3, maxOutputTokens: 1024 }).then(function (txt) {
@@ -882,37 +987,45 @@
         proceed(meaningVal || parsed.meaning || '', exampleVal || parsed.example || '', pronVal || parsed.pron || '', parsed.level || [],
           usageTipsVal || parsed.usageTips || '', collocationsVal.length ? collocationsVal : (parsed.collocations || []),
           parsed.pos || '', parsed.exampleJa || '', parsed.contrast || '', parsed.pitfall || '');
-      }).catch(function () { st.textContent = 'AI生成に失敗しました。手動で入力してください。'; });
+      }).catch(function (err) {
+        var reason = (err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー';
+        endWordSaveFailure(new Error('AI生成に失敗しました（' + reason + '）。手動で入力してください'));
+      });
     } else if (needsAI) {
-      st.textContent = '意味・例文が未入力で、GeminiキーもURLにありません。手動で入力してください。';
+      wordSaveError = '意味・例文が未入力で、GeminiキーもURLにありません。手動で入力してください';
+      renderWordSaveArea();
     } else {
       proceed(meaningVal, exampleVal, pronVal, [], usageTipsVal, collocationsVal);
     }
   }
-  function persistWordPatch(id, patch, st) {
+  // 2026-11-29: データの読み書きとUIの出し分けを分離した(Famiの指摘調査で見つかった、
+  // アプリ内辞書からの「単語帳に追加」ボタンが保存の完了を待たずに成功扱いしていた
+  // 不具合の修正を兼ねる)。呼び出し元ごとに違う見た目(フォームの保存ボタン/辞書
+  // ポップアップの追加ボタン)で進捗を出せるよう、Promiseを返しonProgressを受け取る
+  // だけにする(トースト表示やフォームを閉じる等のUI処理は呼び出し元が行う)。
+  function persistWordPatch(id, patch, onProgress) {
     var w = words.find(function (x) { return x.id === id; });
-    if (!w) return;
+    if (!w) return Promise.reject(new Error('対象の単語が見つかりません'));
     if (!S.GH_TOKEN) {
       Object.keys(patch).forEach(function (k) { w[k] = patch[k]; });
-      App.toast('反映しました（GitHub保存にはトークンが必要です）', 'success');
-      wordFormOpen = false; renderList();
-      return;
+      return Promise.resolve(w);
     }
-    S.apiPutJson('data/vocab.json', function (obj) {
+    return S.apiPutJson('data/vocab.json', function (obj) {
       var list = (obj && obj.words) || [];
       var target = list.find(function (x) { return x.id === id; });
       if (target) Object.keys(patch).forEach(function (k) { target[k] = patch[k]; });
       return { words: list };
-    }, '✏️ 単語更新: ' + patch.word).then(function () {
+    }, '✏️ 単語更新: ' + patch.word, onProgress).then(function () {
       Object.keys(patch).forEach(function (k) { w[k] = patch[k]; });
-      App.toast('「' + patch.word + '」を更新しました', 'success');
-      wordFormOpen = false; renderList();
-    }).catch(function () { st.textContent = '保存に失敗しました'; });
+      return w;
+    });
   }
   function deleteWord(id) {
     var w = words.find(function (x) { return x.id === id; });
     if (!w) return;
     if (!window.confirm('「' + w.word + '」を削除します。この操作は取り消せません。よろしいですか？')) return;
+    var btn = document.getElementById('vt-delete-btn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="btn-spinner"></span> 削除中…'; }
     var finish = function () {
       words = words.filter(function (x) { return x.id !== id; });
       saveProgressSilent();
@@ -923,7 +1036,12 @@
     S.apiPutJson('data/vocab.json', function (obj) {
       var list = ((obj && obj.words) || []).filter(function (x) { return x.id !== id; });
       return { words: list };
-    }, '🗑️ 単語削除: ' + w.word).then(finish).catch(function () { App.toast('削除に失敗しました'); });
+    }, '🗑️ 単語削除: ' + w.word).then(finish).catch(function (err) {
+      var reason = (err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー';
+      App.toast('削除に失敗しました（' + reason + '）。もう一度お試しください');
+      var btnAgain = document.getElementById('vt-delete-btn');
+      if (btnAgain) { btnAgain.disabled = false; btnAgain.textContent = 'この単語を削除'; }
+    });
   }
 
   function nextWordId(list) {
@@ -931,18 +1049,17 @@
     list.forEach(function (w) { var n = parseInt((w.id || '').replace(/\D/g, ''), 10); if (!isNaN(n) && n > maxId) maxId = n; });
     return 'w' + String(maxId + 1).padStart(3, '0');
   }
-  function submitNewWord(wordVal, meaning, example, pron, level, usageTips, collocations, st, pos, exampleJa, contrast, pitfall) {
+  function submitNewWord(wordVal, meaning, example, pron, level, usageTips, collocations, onProgress, pos, exampleJa, contrast, pitfall) {
     var newWord = { id: null, word: wordVal, pron: pron, pos: pos || '', meaning: meaning, example: example,
       exampleJa: exampleJa || '', contrast: contrast || '', pitfall: pitfall || '',
       source: '', scriptId: 'custom', added: S.todayStr(),
       level: level, usageTips: usageTips || '', collocations: collocations || [], otherMeanings: [], interval: 1, nextReview: S.todayStr(), reviewCount: 0, streak: 0, missCount: 0, lastMissed: '' };
     if (!S.GH_TOKEN) {
       newWord.id = nextWordId(words);
-      words.push(newWord); App.toast('追加しました（GitHub保存にはトークンが必要です）', 'success');
-      wordFormOpen = false; renderList();
-      return;
+      words.push(newWord);
+      return Promise.resolve(newWord);
     }
-    S.apiPutJson('data/vocab.json', function (obj) {
+    return S.apiPutJson('data/vocab.json', function (obj) {
       var list = (obj && obj.words) || [];
       // IDは採番せず保持していたページ読み込み時点の単語一覧ではなく、ここで取得した
       // 最新データから採番する。他端末/他セッションが先に単語を追加していても
@@ -950,11 +1067,10 @@
       newWord.id = nextWordId(list);
       list.push(newWord);
       return { words: list };
-    }, '📚 単語追加: ' + wordVal).then(function () {
+    }, '📚 単語追加: ' + wordVal, onProgress).then(function () {
       words.push(newWord);
-      App.toast('「' + wordVal + '」を追加しました', 'success');
-      wordFormOpen = false; renderList();
-    }).catch(function () { st.textContent = '保存に失敗しました'; });
+      return newWord;
+    });
   }
 
   // ── アプリ内辞書ポップアップ(2026-11-22、Famiの依頼) ──
@@ -1115,14 +1231,25 @@
   }
   // cacheKeyは実際に選択した語(キャッシュを引く時の正しいキー)、wordToRegisterは
   // 単語帳に登録する見出し語(熟語が検出されていればその全体、なければcacheKeyと同じ)。
+  // 2026-11-29(Famiの指摘「ボタンが反応しない」の調査で発見): 以前はsubmitNewWordの
+  // 保存完了を待たずに「追加しました」を出してポップアップを閉じていたため、保存が
+  // 後から失敗しても気づけず、かつ閉じた後のポップアップ内のボタンを参照してエラーに
+  // なる余地があった。保存の完了を待ってから成功・失敗を出すようにする。
   function dictAddToVocab(cacheKey, wordToRegister) {
     wordToRegister = wordToRegister || cacheKey;
     var btn = document.getElementById('dict-add-btn');
-    if (btn) { btn.disabled = true; btn.textContent = '追加中…'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="btn-spinner"></span> 追加中…'; }
     var cached = dictCacheGet(cacheKey.toLowerCase()) || {};
-    submitNewWord(wordToRegister, cached.meaning || '', cached.example || '', cached.pron || '', [], cached.note || '', [], null, cached.pos || '', cached.exampleJa || '', cached.contrast || '', cached.pitfall || '');
-    App.toast('単語帳に追加しました', 'success');
-    closeDictPopup();
+    submitNewWord(wordToRegister, cached.meaning || '', cached.example || '', cached.pron || '', [], cached.note || '', [], null, cached.pos || '', cached.exampleJa || '', cached.contrast || '', cached.pitfall || '')
+      .then(function () {
+        App.toast('「' + wordToRegister + '」を単語帳に追加しました', 'success');
+        closeDictPopup();
+      }).catch(function (err) {
+        var reason = (err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー';
+        App.toast('追加に失敗しました（' + reason + '）。もう一度お試しください');
+        var btnAgain = document.getElementById('dict-add-btn');
+        if (btnAgain) { btnAgain.disabled = false; btnAgain.innerHTML = '+ 単語帳に追加（' + esc(wordToRegister) + '）'; }
+      });
   }
   function dictGoBack() {
     if (!dictHistory.length || !dictPopupEl) return;
@@ -1173,6 +1300,7 @@
     continueBeyondCap: continueBeyondCap, setCapOption: setCapOption, setNewCapOption: setNewCapOption,
     flipCard: flipCard, flipPointerDown: flipPointerDown, flipPointerUp: flipPointerUp, answer: answer, revealMore: revealMore, revealSolve: revealSolve, openDetail: openDetail, closeDetail: closeDetail, speak: speakWord,
     openNewWord: openNewWord, openEditWord: openEditWord, closeWordForm: closeWordForm, toggleFormLevel: toggleFormLevel, saveWordForm: saveWordForm,
+    cancelWordSave: cancelWordSave, retryWordSaveNow: retryWordSaveNow,
     deleteWord: deleteWord, closeDictPopup: closeDictPopup, dictAddToVocab: dictAddToVocab, dictGoBack: dictGoBack,
   };
   App.registerTab('vocab', { onShow: renderList });

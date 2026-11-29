@@ -152,9 +152,15 @@
     border:1px solid var(--color-neutral-700);z-index:41;max-height:85vh;display:flex;flex-direction:column;
     box-shadow:0 16px 40px rgba(0,0,0,.4)}
 
+  /* 2026-11-29(Famiの指摘「ボタンが反応しないことがある」の調査で発見): .toastは
+     opacity:0の非表示時でもpointer-events:autoのままで、画面下部中央に実寸の当たり
+     判定(内容が空でも約38×22px)を持ち続けていた。その位置にたまたま重なった
+     ボタン(フォームの保存ボタン等、スクロール位置によって重なる場所が変わる)の
+     タップをこの見えない要素が奪っていたと考えられる。トーストはクリックを受け付ける
+     要素ではないため、常にpointer-events:noneにして無害化する。 */
   .toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--color-neutral-800);
     border:1px solid var(--color-neutral-700);color:var(--color-text);padding:10px 18px;border-radius:999px;
-    font-size:13px;z-index:60;opacity:0;transition:opacity .2s}
+    font-size:13px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
   .toast.success{background:var(--color-success);border-color:var(--color-success);color:#fff;font-weight:600;
     box-shadow:0 6px 20px rgba(34,197,94,.4)}
@@ -169,6 +175,23 @@
   .drill-grade-bar{position:relative;height:5px;border-radius:3px;background:var(--color-neutral-700);overflow:hidden}
   .drill-grade-bar::after{content:"";position:absolute;top:0;left:0;height:100%;width:40%;
     background:var(--color-accent);border-radius:3px;animation:drillGradeStripe 1.1s ease-in-out infinite}
+
+  /* 2026-11-29(Famiの指摘: 「ボタンが反応しないことがある、押してもリアクションが
+     ないので何が起きているか分からなくなる」): ボタンの大半はクラスを持たない
+     インラインスタイルのbutton要素のため、.btnに限らずbutton要素全般に、押した
+     瞬間の見た目の変化(少し縮む・暗くなる)を入れる。transform/filterは背景色に
+     関わらず効くので、オリーブ系アクセント・ニュートラル・ゴースト等どの配色の
+     ボタンにも一律で使える。touch-actionはダブルタップズーム判定によるタップの
+     遅延を避けるため。 */
+  button, .btn{touch-action:manipulation}
+  button:active:not(:disabled){transform:scale(.96);filter:brightness(.9)}
+
+  /* ボタン内に収まる小さい回転リング(保存中等の処理中表示に使う、Famiの指摘:
+     「保存中」の文字だけだと進んでいるか分からない、リングを出してほしい)。 */
+  @keyframes btnSpin{to{transform:rotate(360deg)}}
+  .btn-spinner{display:inline-block;width:14px;height:14px;border:2px solid currentColor;
+    border-right-color:transparent;border-radius:50%;animation:btnSpin .7s linear infinite;
+    vertical-align:middle;opacity:.85;flex-shrink:0}
 </style>
 </head>
 <body>

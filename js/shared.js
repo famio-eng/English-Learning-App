@@ -83,44 +83,73 @@
   // GET-then-PUT with sha, so concurrent edits from other devices don't clobber each other.
   // `mutate(current)` receives the current parsed object (or null if the file doesn't exist
   // yet) and must return the object to write.
-  function apiPutJson(path, mutate, message) {
-    return apiGet(path).then(function (file) {
-      var current = file ? JSON.parse(b64DecodeUtf8(file.content)) : null;
-      var next = mutate(current);
-      var body = {
-        message: message,
-        content: b64EncodeUtf8(JSON.stringify(next, null, 2)),
-      };
-      if (file && file.sha) body.sha = file.sha;
-      return fetch(GH_API + path, {
-        method: 'PUT',
-        headers: {
-          Authorization: 'Bearer ' + GH_TOKEN,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }).then(function (res) {
-        if (!res.ok) throw new Error('GitHub PUT ' + path + ' failed: ' + res.status);
-        return res.json();
-      }).then(function () {
-        return next;
+  // 2026-11-29(Famiの指摘「ボタンが反応しない」の調査): 単語の保存ボタンが、処理中の
+  // 見た目の変化なしに数秒〜十数秒かかっていたことが主因と判明(詳しくは呼び出し元の
+  // コミットを参照)。合わせて、この間に連打すると409(sha競合、他の保存と鉢合わせ)に
+  // なり得るのに、以前はそのまま失敗していた。409は「最新を取り直してもう一度同じ
+  // 変更を当てる」だけで直るケースがほとんどなので、ここで自動的に再試行する。
+  // onProgress(stage, attempt)は任意のコールバックで、stageは'fetch'|'save'|'retry'。
+  // 呼び出し元のUIが「1/2 最新の状態を取得中」「2/2 保存中」「再試行中(2回目)」等の
+  // 表示に使う。
+  function apiPutJson(path, mutate, message, onProgress) {
+    var MAX_RETRIES = 3;
+    function attempt(n) {
+      if (onProgress) onProgress(n > 0 ? 'retry' : 'fetch', n);
+      return apiGet(path).then(function (file) {
+        var current = file ? JSON.parse(b64DecodeUtf8(file.content)) : null;
+        var next = mutate(current);
+        var body = {
+          message: message,
+          content: b64EncodeUtf8(JSON.stringify(next, null, 2)),
+        };
+        if (file && file.sha) body.sha = file.sha;
+        if (onProgress) onProgress('save', n);
+        return fetch(GH_API + path, {
+          method: 'PUT',
+          headers: {
+            Authorization: 'Bearer ' + GH_TOKEN,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        }).then(function (res) {
+          if (res.status === 409 && n < MAX_RETRIES) {
+            return new Promise(function (resolve) { setTimeout(resolve, 400); }).then(function () { return attempt(n + 1); });
+          }
+          if (!res.ok) throw new Error('GitHub PUT ' + path + ' failed: ' + res.status);
+          return res.json();
+        }).then(function () {
+          return next;
+        });
       });
-    });
+    }
+    return attempt(0);
   }
 
   // PUT raw binary/base64 content (recordings) as a brand-new file — no sha lookup, since
-  // filenames are timestamped and never collide.
-  function apiPutBinary(path, base64Content, message) {
-    return fetch(GH_API + path, {
-      method: 'PUT',
-      headers: {
-        Authorization: 'Bearer ' + GH_TOKEN,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ message: message, content: base64Content }),
-    }).then(function (res) {
-      if (!res.ok) throw new Error('GitHub PUT ' + path + ' failed: ' + res.status);
-      return res.json();
+  // filenames are timestamped and never collide。
+  // 2026-11-29(Famiの依頼: 録音アップロードは実際の%を出したい): fetchは送信の進み具合を
+  // 取得できないため、XMLHttpRequestのupload.onprogressを使う形に変更。onProgress(pct)は
+  // 任意のコールバック(0〜100)。
+  function apiPutBinary(path, base64Content, message, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('PUT', GH_API + path);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + GH_TOKEN);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      if (onProgress && xhr.upload) {
+        xhr.upload.onprogress = function (ev) {
+          if (ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
+        };
+      }
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try { resolve(JSON.parse(xhr.responseText)); } catch (e) { resolve({}); }
+        } else {
+          reject(new Error('GitHub PUT ' + path + ' failed: ' + xhr.status));
+        }
+      };
+      xhr.onerror = function () { reject(new Error('ネットワークエラー')); };
+      xhr.send(JSON.stringify({ message: message, content: base64Content }));
     });
   }
 
