@@ -706,7 +706,17 @@
   // フリップカード・プログレッシブリビールどちらの答え面からも使う。
   function wordExplanationHtml(w, speakFn) {
     var exEsc = w.example ? esc(w.example).replace(/'/g, "\\'") : '';
-    var posRow = w.pos ? '<div style="margin-top:6px;text-align:left"><span class="tag tag-neutral" style="font-size:10px">' + esc(w.pos) + '</span></div>' : '';
+    // 2026-12-02(Anuvilia経由のFami依頼): 答え面にカテゴリー・レベル(単語データの
+    // level配列。アプリ内では「レベルカテゴリ」として一覧側のフィルターや単語詳細
+    // (renderWordDetail)でも同じタグ表示を使っている)が出ていなかったので追加する。
+    // level配列が空の単語(14/114語)は、一覧側の既存表示と同じくタグを単に出さない
+    // (「未設定」等の表示は付けない)。
+    var levelBadges = levelsOf(w).map(function (l) { return '<span class="tag tag-outline" style="font-size:10px">' + esc(l) + '</span>'; }).join('');
+    var posRow = (w.pos || levelBadges)
+      ? '<div style="margin-top:6px;text-align:left;display:flex;flex-wrap:wrap;gap:4px">'
+        + (w.pos ? '<span class="tag tag-neutral" style="font-size:10px">' + esc(w.pos) + '</span>' : '')
+        + levelBadges + '</div>'
+      : '';
     var exampleBlock = w.example
       ? '<div style="margin-top:10px;text-align:left">'
         + '<div style="display:flex;align-items:flex-start;gap:6px"><div style="font-size:13px;color:var(--color-neutral-200);font-style:italic;flex:1">"' + esc(w.example) + '"</div>' + (speakFn ? speakFn(exEsc) : '') + '</div>'
