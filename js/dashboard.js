@@ -76,7 +76,7 @@
   var drillAnswerMode = 'none'; // silent modeのサブ状態: 'none' | 'typing'
   var drillTypedText = '';
   var drillGrading = false; // Gemini採点中
-  var drillFeedback = null; // AI採点結果 {transcript,correct,errorTags,growthNote,improveNote,naturalParaphrase} | null
+  var drillFeedback = null; // AI採点結果 {transcript,correct,errorTags,growthNote,improveNote,naturalParaphrase,wordChoiceNote} | null
   // 2026-11-26(Famiの指摘: 「採点ができない。止まっているように感じる」): 採点中が
   // 無表示のまま数十秒続くと壊れて見えるため、経過秒数を出す。失敗時も黙って自己採点に
   // 切り替えず、理由と「もう一度」を出して選べるようにする(直前の入力をdrillGradeInputに
@@ -428,11 +428,14 @@
       + '学習者の回答: ' + (typedText ? ('テキスト入力: "' + typedText + '"') : '(添付した音声を文字起こしして評価してください)') + '\n\n'
       + '採点基準: 模範解答と一字一句同じである必要はない。意味が通り、文法的に大きな誤りがなければ正解として良い(言い換え・多少の語順の違いは許容)。\n'
       + 'JSON形式のみで返答(説明文不要、マークダウン不要):\n'
-      + '{"transcript":"回答の文字起こし(テキスト入力ならその文のまま)","correct":true,"errorTags":[],"growthNote":"","improveNote":"","naturalParaphrase":""}\n'
+      + '{"transcript":"回答の文字起こし(テキスト入力ならその文のまま)","correct":true,"errorTags":[],"growthNote":"","improveNote":"","naturalParaphrase":"","wordChoiceNote":""}\n'
       + '- errorTagsは該当するものだけ配列で: "article"(冠詞) "tense"(時制) "preposition"(前置詞) "word-order"(語順) "word-choice"(語彙選択) "other"\n'
       + '- growthNoteは良かった点を一言(無ければ空文字でよい)\n'
       + '- improveNoteは次に意識すると良い点を一言\n'
       + '- naturalParaphraseは模範解答と違う、より自然な言い方の例があれば(無ければ空文字)\n'
+      + '- wordChoiceNoteは、学習者が模範解答と違う単語・表現を使った場合だけ記入(同じ言い回しなら空文字)。'
+      + 'ニュアンスの違い・どんな場面ならどちらが自然か(使い分け)・学習者の表現でも通じるか、を1〜2文で要点だけ。'
+      + '違いが複数あっても全部は列挙せず、一番重要な点だけ短くまとめる\n'
       + '- correct/errorTagsの値以外(growthNote等)は日本語で記述';
   }
   // 2026-11-26: 「AI採点中…」のまま進み具合が見えないと止まって見えるため、経過秒数
@@ -527,6 +530,7 @@
       + (fb.growthNote ? '<div style="display:flex;gap:4px;font-size:11.5px;color:var(--color-success);margin-top:6px">' + S.icon('star', 12) + esc(fb.growthNote) + '</div>' : '')
       + (fb.improveNote ? '<div style="display:flex;gap:4px;font-size:11.5px;color:var(--color-neutral-300);margin-top:4px">' + S.icon('arrowRight', 12) + esc(fb.improveNote) + '</div>' : '')
       + (fb.naturalParaphrase ? '<div style="font-size:11.5px;color:var(--color-accent-300);margin-top:4px">言い換え例: ' + esc(fb.naturalParaphrase) + '</div>' : '')
+      + (fb.wordChoiceNote ? '<div style="display:flex;gap:4px;font-size:11.5px;color:var(--color-neutral-300);margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.08)">' + S.icon('messageSquare', 12) + '<span>' + esc(fb.wordChoiceNote) + '</span></div>' : '')
       + '</div>';
   }
 

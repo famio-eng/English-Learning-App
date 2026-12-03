@@ -195,7 +195,20 @@
   // 他の失敗理由と同様に次のモデルへ切り替えるようにし、1回あたりの待ち時間は15秒に
   // 短縮する(3モデル×15秒・リトライ待ち込みで最大1分弱に収める)。
   function callGeminiWithFallback(payload) {
-    var RETRYABLE = /quota|unavailable|overloaded|not found|not supported|deprecated/i;
+    // 2026-12-04(Anuvilia経由のFami依頼「AI採点がまた失敗する」の調査): 実際にAPIを
+    // 直接叩いて確認したところ、最有力モデル(gemini-3.5-flash-lite)は安定しているが、
+    // 予備のgemini-3.6-flash/gemini-3.8-flashは「503 高負荷」が数十秒〜数分おきに
+    // 入れ替わりで出る(Google側の一時的な混雑で、キーやコードの問題ではない)。
+    // 以前の実装は、どのモデルでも1回失敗したら即座に次の(より不安定な)モデルへ
+    // 切り替えていたため、最有力モデルが一時的なタイムアウト/503/429に当たった
+    // だけの場合でも、わざわざ2番目に不安定な3.6-flash→3番目の3.8-flashと渡り歩く
+    // 形になり、結果的に「全モデルで失敗」に至りやすかった。一時的と判断できる種類の
+    // 失敗(429/503/quota/unavailable/overloaded/タイムアウト/ネットワークエラー)は、
+    // 次のモデルへ移る前に同じモデルへ1回だけ再試行するようにする(モデル自体が
+    // 存在しない404や、not found/not supported/deprecatedは再試行の意味がないので
+    // 即座に次のモデルへ切り替える)。
+    var MODEL_BROKEN = /not found|not supported|deprecated/i;
+    var TRANSIENT = /quota|unavailable|overloaded/i;
     // 2026-11-26(Famiの指摘「採点が止まっているように感じる」の調査): キー無効・権限
     // エラーは全モデル共通の問題なので、他モデルに切り替えても直らない。以前はこの
     // 種のエラーも他のエラーと同様に2秒待って次のモデルへ再試行していたため、キーが
@@ -203,8 +216,15 @@
     // いた可能性がある。即座に失敗を確定させ、無駄な再試行で待たせないようにする。
     var PERMANENT = /api key not valid|api_key_invalid|permission.denied|unauthenticated/i;
     var TIMEOUT_MS = 15000;
+    var SAME_MODEL_RETRIES = 1; // 同一モデルへの再試行回数(1 = 合計2回まで試す)
     var lastDetail = '';
-    function attempt(i) {
+    function nextAfterTransient(i, retriesLeft) {
+      return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(function () {
+        return retriesLeft > 0 ? attempt(i, retriesLeft - 1) : attempt(i + 1, SAME_MODEL_RETRIES);
+      });
+    }
+    function attempt(i, retriesLeft) {
+      if (retriesLeft === undefined) retriesLeft = SAME_MODEL_RETRIES;
       if (i >= GEM_MODELS.length) {
         var finalErr = new Error('全モデルで失敗' + (lastDetail ? '(' + lastDetail + ')' : ''));
         finalErr.__final = true;
@@ -222,18 +242,26 @@
         signal: controller ? controller.signal : undefined,
       }).then(function (res) {
         if (timer) clearTimeout(timer);
-        if (res.status === 429 || res.status === 503 || res.status === 404) {
+        if (res.status === 404) {
           lastDetail = 'HTTP ' + res.status;
           return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(function () {
-            return attempt(i + 1);
+            return attempt(i + 1, SAME_MODEL_RETRIES);
           });
         }
+        if (res.status === 429 || res.status === 503) {
+          lastDetail = 'HTTP ' + res.status;
+          return nextAfterTransient(i, retriesLeft);
+        }
         return res.json().then(function (json) {
-          if (json.error && RETRYABLE.test(json.error.message || '')) {
+          if (json.error && MODEL_BROKEN.test(json.error.message || '')) {
             lastDetail = (json.error.message || '').slice(0, 50);
             return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(function () {
-              return attempt(i + 1);
+              return attempt(i + 1, SAME_MODEL_RETRIES);
             });
+          }
+          if (json.error && TRANSIENT.test(json.error.message || '')) {
+            lastDetail = (json.error.message || '').slice(0, 50);
+            return nextAfterTransient(i, retriesLeft);
           }
           if (json.error) {
             var permErr = new Error(json.error.message || 'Gemini error');
@@ -250,18 +278,16 @@
         // __finalにはしない(下のlastDetail設定を経て次のモデルへ再試行する)。
         // ここでさらにリトライ扱いにして上書き・二重ラップしないよう、__finalだけは
         // 素通しする(この.catchは自分のfetch呼び出しだけでなく、同じ.then内で
-        // さらにattempt(i+1)を呼んだ結果のrejectionも拾ってしまうチェーン構造のため)。
+        // さらにattempt()を呼んだ結果のrejectionも拾ってしまうチェーン構造のため)。
         if (err && err.__final) throw err;
         lastDetail = timedOut
           ? (TIMEOUT_MS / 1000) + '秒応答なし(' + model + ')'
           : ((err && err.name === 'TypeError') ? 'ネットワークエラー' : ((err && err.message) ? err.message.slice(0, 50) : '不明なエラー'));
-        return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(function () {
-          return attempt(i + 1);
-        });
+        return nextAfterTransient(i, retriesLeft);
       });
     }
     if (!GEM_KEY) return Promise.reject(new Error('Geminiキーが設定されていません'));
-    return attempt(0);
+    return attempt(0, SAME_MODEL_RETRIES);
   }
 
   function callGeminiText(parts, opts) {
@@ -318,6 +344,7 @@
     mapPin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>',
     bookOpen: '<path d="M12 6.5S10 4 4 4v14c6 0 8 2.5 8 2.5s2-2.5 8-2.5V4c-6 0-8 2.5-8 2.5z"/><line x1="12" y1="6.5" x2="12" y2="20.5"/>',
     mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/>',
+    messageSquare: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>',
     micOff: '<line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 4.9 2.3M15 9.3V5a3 3 0 0 0-5.6-1.5"/><path d="M5 10v2a7 7 0 0 0 11.1 5.6"/><path d="M19 10v2a7 7 0 0 1-.3 2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/>',
   };
   function icon(name, size, extraStyle, strokeWidth) {
