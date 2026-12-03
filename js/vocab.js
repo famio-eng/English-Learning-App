@@ -704,6 +704,77 @@
   // 答え面の拡充(2026-11-22、Famiの依頼#2): 品詞→例文+訳→解説(ニュアンス/
   // 似た語との違い/間違えやすい点)→よく使う表現、の順で表示する共通部分。
   // フリップカード・プログレッシブリビールどちらの答え面からも使う。
+  // 2026-12-04 試作(Anuvilia経由のFami依頼: 単語のコアイメージを「自由に使って
+  // よい画像」方式で試す)。方針: 写真で中心イメージが伝わる語(具体的な名詞・場面)
+  // はPixabayの無料写真(Pixabay Content License: 商用・改変・再配布OK、表示義務
+  // なし)を使い、熟語・句動詞など写真で伝わりにくい語は、11/26にpreview/
+  // vocab-core-image(commit 90258d1)で試作済みの手描きSVG線画をそのまま流用する。
+  // data/vocab.jsonはまだ変更せず(11/26のプレビューと同じく)、対象語をこのコード内
+  // のCORE_IMAGESマップで直接指定する試作限定の実装。写真の出典・ライセンスは
+  // CORE_IMAGE_CREDITSにまとめて記録し、画面にも小さく出典を出す。
+  var CI_ACTIVE = 'var(--color-accent)', CI_FADE = 'var(--color-neutral-500)', CI_LINE = 'var(--color-text)';
+  function ciPerson(cx, cy, color) {
+    return '<circle cx="' + cx + '" cy="' + (cy - 9) + '" r="6" fill="none" stroke="' + color + '" stroke-width="2.2"/>'
+      + '<path d="M ' + (cx - 9) + ' ' + (cy + 10) + ' Q ' + cx + ' ' + (cy - 3) + ' ' + (cx + 9) + ' ' + (cy + 10) + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round"/>';
+  }
+  function ciArrow(x1, x2, y, color) {
+    var dir = x2 > x1 ? 1 : -1;
+    return '<line x1="' + x1 + '" y1="' + y + '" x2="' + (x2 - dir * 7) + '" y2="' + y + '" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round"/>'
+      + '<path d="M ' + (x2 - dir * 9) + ' ' + (y - 5) + ' L ' + x2 + ' ' + y + ' L ' + (x2 - dir * 9) + ' ' + (y + 5) + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+  function ciBox(cx, cy) { return '<rect x="' + (cx - 7) + '" y="' + (cy - 7) + '" width="14" height="14" rx="3" fill="var(--color-bg)" stroke="' + CI_LINE + '" stroke-width="2"/>'; }
+  function ciWrap(inner, w, h) { return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" style="max-width:220px;height:auto;display:block;margin:0 auto" fill="none">' + inner + '</svg>'; }
+  function ciHandoff(activeSide) {
+    var leftColor = activeSide === 'left' ? CI_ACTIVE : CI_FADE;
+    var rightColor = activeSide === 'right' ? CI_ACTIVE : CI_FADE;
+    var arrowColor = activeSide === 'left' ? leftColor : rightColor;
+    return ciWrap(ciPerson(22, 34, leftColor) + ciPerson(108, 34, rightColor) + ciArrow(36, 94, 34, arrowColor) + ciBox(65, 34), 130, 60);
+  }
+  function ciCloseOut() {
+    var y = 34;
+    var inner = '<rect x="14" y="' + (y - 10) + '" width="26" height="20" rx="3" fill="none" stroke="' + CI_FADE + '" stroke-width="2" stroke-dasharray="3 3"/>'
+      + '<path d="M 14 ' + (y - 10) + ' L 8 ' + (y - 18) + ' M 40 ' + (y - 10) + ' L 46 ' + (y - 18) + '" stroke="' + CI_FADE + '" stroke-width="2" stroke-linecap="round"/>'
+      + ciArrow(48, 82, y, CI_ACTIVE)
+      + '<rect x="90" y="' + (y - 10) + '" width="26" height="20" rx="3" fill="var(--color-bg)" stroke="' + CI_ACTIVE + '" stroke-width="2"/>'
+      + '<path d="M 96 ' + y + ' L 101 ' + (y + 5) + ' L 110 ' + (y - 6) + '" fill="none" stroke="' + CI_ACTIVE + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+    return ciWrap(inner, 130, 60);
+  }
+  // 写真の出典・ライセンス記録(すべてPixabay、商用利用・改変・再配布可、表示義務なし。
+  // 念のため出典は画面にも小さく出す)。
+  var CORE_IMAGE_CREDITS = {
+    'baggage claim': { source: 'Pixabay', author: 'djedj', url: 'https://pixabay.com/photos/luggage-conveyor-carousel-airport-3364006/', license: 'Pixabay Content License' },
+    'unauthorized access': { source: 'Pixabay', author: 'Clker-Free-Vector-Images', url: 'https://pixabay.com/vectors/padlock-security-lock-encryption-28163/', license: 'Pixabay Content License' },
+    'front desk': { source: 'Pixabay', author: 'OleksandrPidvalnyi', url: 'https://pixabay.com/photos/guest-relations-front-desk-reception-6828448/', license: 'Pixabay Content License' },
+    'boarding pass': { source: 'Pixabay', author: 'StockSnap', url: 'https://pixabay.com/photos/still-items-things-passes-boarding-2609682/', license: 'Pixabay Content License' },
+    'currency exchange': { source: 'Pixabay', author: 'Tumisu', url: 'https://pixabay.com/photos/hands-money-change-bills-euros-5982514/', license: 'Pixabay Content License' },
+  };
+  var CORE_IMAGES = {
+    'take over': { svg: ciHandoff('right'), caption: '相手の持ち場を、自分が丸ごと引き継いで動かすイメージ' },
+    'hand over': { svg: ciHandoff('left'), caption: '自分の持ち場を、相手に渡して任せるイメージ' },
+    'close out': { svg: ciCloseOut(), caption: '区切りをつけて、きちんと閉じる・片付けるイメージ' },
+    'baggage claim': { photo: 'img/vocab/baggage-claim.jpg', caption: '空港で預けた荷物を受け取る場所。回転するベルトに荷物が運ばれてくる' },
+    'unauthorized access': { photo: 'img/vocab/unauthorized-access.png', caption: '許可されていない人が、鍵のかかった場所やデータに入り込むイメージ' },
+    'front desk': { photo: 'img/vocab/front-desk.jpg', caption: 'ホテルに入ってすぐ、チェックインや問い合わせに対応してくれるカウンター' },
+    'boarding pass': { photo: 'img/vocab/boarding-pass.jpg', caption: '搭乗の直前に提示する、座席や搭乗口が書かれた券' },
+    'currency exchange': { photo: 'img/vocab/currency-exchange.jpg', caption: '自国のお金を、別の国のお金に両替するイメージ' },
+  };
+  function coreImageHtml(w) {
+    var ci = CORE_IMAGES[(w.word || '').toLowerCase()];
+    if (!ci) return '';
+    var credit = CORE_IMAGE_CREDITS[(w.word || '').toLowerCase()];
+    var media = ci.svg
+      ? '<div style="margin-top:4px">' + ci.svg + '</div>'
+      : '<img src="' + ci.photo + '" alt="' + esc(w.word) + '" style="margin-top:4px;max-width:100%;max-height:160px;border-radius:var(--radius-sm);object-fit:cover">';
+    var creditLine = credit
+      ? '<div style="font-size:9.5px;color:var(--color-neutral-500);margin-top:4px">Photo: <a href="' + credit.url + '" target="_blank" rel="noopener" style="color:inherit">' + esc(credit.source) + ' / ' + esc(credit.author) + '</a></div>'
+      : '';
+    return '<div style="margin-top:10px;padding:10px 8px;background:var(--color-neutral-900);border:1px solid var(--color-neutral-700);border-radius:var(--radius-sm);text-align:center">'
+      + '<div class="card-kicker" style="font-size:9.5px;text-align:left">コアイメージ（試作）</div>'
+      + media
+      + '<div style="font-size:11px;color:var(--color-neutral-300);margin-top:6px">' + esc(ci.caption) + '</div>'
+      + creditLine
+      + '</div>';
+  }
   function wordExplanationHtml(w, speakFn) {
     var exEsc = w.example ? esc(w.example).replace(/'/g, "\\'") : '';
     // 2026-12-02(Anuvilia経由のFami依頼): 答え面にカテゴリー・レベル(単語データの
@@ -746,7 +817,7 @@
         + '<div style="font-size:11.5px;color:var(--color-neutral-300);line-height:1.6;margin-top:2px">' + esc(w.personalNote).replace(/\n/g, '<br>') + '</div>'
         + '</div>'
       : '';
-    return posRow + exampleBlock + explainBlock + collocBlock + noteBlock;
+    return posRow + coreImageHtml(w) + exampleBlock + explainBlock + collocBlock + noteBlock;
   }
   function revealCardHtml(item) {
     var w = item.word;
