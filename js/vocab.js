@@ -53,6 +53,16 @@
 
   var wordDetailId = null;
   var wordFormOpen = false, wordFormMode = 'new', wordFormId = null;
+  // 2026-12-04(Anuvilia経由のFami依頼: goFluent等、他サービスで選んだ語をiOSショート
+  // カット経由で単語帳に登録): wordFormSourceは共有登録の登録元(例: 'goFluent')。
+  // 非空ならsubmitNewWordのscriptId/sourceとしてそのまま使う(単語一覧の既存の
+  // scriptIdフィルタに「goFluent」が自然に出るようにするため)。shareDraftDataは
+  // 画面を開いた時点でAIが下書きした意味・品詞・例文等(Famiが確認・編集してから
+  // 保存する。共有元のテキスト自体は渡さず、選んだ単語・熟語だけから生成するため、
+  // 教材の文章そのものは保存されない)。
+  var wordFormSource = '';
+  var shareImportWord = null;
+  var shareDraftData = null, shareDraftStatus = null; // null|'loading'|'ready'|'error'|'nokey'
 
   // 2026-11-29(Famiの指摘「ボタンが反応しない、押してもリアクションがない」の調査):
   // 単語の保存(新規登録・編集)ボタンが、AI生成やGitHubへの保存中も見た目が一切変わら
@@ -472,6 +482,7 @@
       loadWords().then(renderList);
       return;
     }
+    checkShareImportParam();
     // ホームの「今日の1セット」から1タップで来た場合、復習セッションを自動開始する。
     if (window.App.state.pendingStartVocabSession) {
       window.App.state.pendingStartVocabSession = false;
@@ -1005,21 +1016,81 @@
 
   // フォームを開き直す時は、前回の保存失敗表示やタイマーが残らないようにする。
   function resetWordSaveState() { wordSaving = false; wordSaveError = null; wordSaveSlow = false; stopWordSaveTick(); }
-  function openNewWord() { wordFormMode = 'new'; wordFormId = null; wordFormOpen = true; resetWordSaveState(); renderList(); }
-  function openEditWord(id) { wordFormMode = 'edit'; wordFormId = id; wordDetailId = null; wordFormOpen = true; resetWordSaveState(); renderList(); }
-  function closeWordForm() { wordFormOpen = false; resetWordSaveState(); renderList(); }
+  function openNewWord() { wordFormMode = 'new'; wordFormId = null; wordFormOpen = true; wordFormSource = ''; shareImportWord = null; shareDraftData = null; shareDraftStatus = null; resetWordSaveState(); renderList(); }
+  function openEditWord(id) { wordFormMode = 'edit'; wordFormId = id; wordDetailId = null; wordFormOpen = true; wordFormSource = ''; shareImportWord = null; shareDraftData = null; shareDraftStatus = null; resetWordSaveState(); renderList(); }
+  function closeWordForm() { wordFormOpen = false; wordFormSource = ''; shareImportWord = null; shareDraftData = null; shareDraftStatus = null; resetWordSaveState(); renderList(); }
+  // 2026-12-04: AIの下書きプロンプト(手動の「+ 新規登録」で空欄のまま保存した時と、
+  // 共有登録で画面を開いた時点の両方で使う共通のプロンプト)。
+  function aiDraftPromptFor(wordVal) {
+    return '以下の英単語/熟語についてビジネス英語学習者向けの情報をJSONのみで返してください。説明文は不要です。\n単語: ' + wordVal + '\n\n'
+      + '{"pron":"IPA発音記号","pos":"品詞(名詞/動詞/形容詞/副詞/熟語 等、短く)","meaning":"日本語の意味（簡潔に）","example":"ビジネスシーンでの英語例文","exampleJa":"その例文の日本語訳","level":["難易度カテゴリ（ビジネス英語/TOEIC800/TOEIC900+/医療等）"],"usageTips":"使い方のコツ（日本語1文）","collocations":["よく使う表現1","よく使う表現2"],"contrast":"似た語との違い(自然な比較対象があれば1文、無ければ空文字)","pitfall":"間違えやすい点(あれば1文、無ければ空文字)"}';
+  }
+  // 共有登録(goFluent等)で開いた時点で、意味・品詞・例文等をAIに下書きさせる。
+  // 渡すのは選んだ単語・熟語だけ(共有元の文章そのものは渡さない・保存しない)。
+  function fetchShareDraft(wordVal) {
+    if (!S.GEM_KEY) { shareDraftStatus = 'nokey'; return; }
+    shareDraftStatus = 'loading';
+    S.callGeminiText([{ text: aiDraftPromptFor(wordVal) }], { temperature: 0.3, maxOutputTokens: 1024 }).then(function (txt) {
+      shareDraftData = S.parseJsonFromModelText(txt);
+      shareDraftStatus = 'ready';
+      if (wordFormOpen && wordFormSource) renderWordForm();
+    }).catch(function () {
+      shareDraftStatus = 'error';
+      if (wordFormOpen && wordFormSource) renderWordForm();
+    });
+  }
+  // 2026-12-04: iOSショートカット経由で app.html?tab=vocab&add=<選んだ語>&src=goFluent
+  // のように開かれた時、その語を登録フォームに流し込む。一度読んだらURLから
+  // add/srcを消す(リロードや「戻る」で再度開かないように)。
+  var shareImportChecked = false;
+  function checkShareImportParam() {
+    if (shareImportChecked) return;
+    shareImportChecked = true;
+    var qs = new URLSearchParams(location.search);
+    var text = (qs.get('add') || '').trim();
+    if (!text) return;
+    var src = (qs.get('src') || '').trim();
+    qs.delete('add'); qs.delete('src');
+    var rest = qs.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
+    var existing = findExistingWord(text);
+    if (existing) {
+      App.toast('「' + text + '」は単語帳に登録済みです', 'success');
+      openEditWord(existing.id);
+      return;
+    }
+    wordFormMode = 'new'; wordFormId = null; wordFormOpen = true; wordFormSource = src;
+    shareImportWord = text;
+    resetWordSaveState();
+    fetchShareDraft(text);
+  }
   function renderWordForm() {
     var w = wordFormId ? words.find(function (x) { return x.id === wordFormId; }) : null;
     var el = document.getElementById('tab-vocab');
-    var levelSel = (w ? levelsOf(w) : []).slice();
-    el.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between"><div style="font-size:17px;font-weight:500">' + (wordFormMode === 'edit' ? '単語を編集' : '単語を新規登録') + '</div>'
+    var isShareImport = wordFormMode === 'new' && !!wordFormSource;
+    var d = isShareImport ? (shareDraftData || {}) : {};
+    var levelSel = (w ? levelsOf(w) : (isShareImport && d.level ? d.level : [])).slice();
+    var shareBanner = '';
+    if (isShareImport) {
+      var statusNote = shareDraftStatus === 'loading' ? 'AIが意味・例文を下書き中…'
+        : shareDraftStatus === 'error' ? 'AIの下書きに失敗しました。手動で入力してください'
+        : shareDraftStatus === 'nokey' ? 'Geminiキーがないため自動下書きはできません。手動で入力してください'
+        : '内容を確認し、必要なら編集してから保存してください';
+      shareBanner = '<div style="margin-top:8px;padding:8px 10px;background:var(--color-neutral-800);border:1px solid var(--color-neutral-700);border-radius:var(--radius-sm)">'
+        + '<div class="tag tag-outline" style="display:inline-flex">' + esc(wordFormSource) + 'より</div>'
+        + '<div style="font-size:11.5px;color:var(--color-neutral-400);margin-top:6px">' + esc(statusNote) + '　※教材の文章は保存されません。保存されるのはこの単語・熟語と、AIが作った意味・例文だけです</div>'
+        + '</div>';
+    }
+    el.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between"><div style="font-size:17px;font-weight:500">' + (isShareImport ? '単語を登録' : wordFormMode === 'edit' ? '単語を編集' : '単語を新規登録') + '</div>'
       + '<button class="btn btn-icon btn-ghost" onclick="VocabTab.closeWordForm()">×</button></div>'
-      + field('word', '単語・熟語（英語）', w ? w.word : '', 'e.g. align on')
-      + field('meaning', '意味（日本語）', w ? w.meaning : '', 'e.g. 〜について合意する')
-      + field('pron', '発音記号（任意）', w ? w.pron : '', 'e.g. /əˈlaɪn ɒn/')
-      + fieldArea('example', '例文（任意・空欄でAI生成）', w ? w.example : '', "e.g. I'd like to align on two points.")
-      + fieldArea('usageTips', '使い方のコツ（任意）', w ? w.usageTips : '', 'e.g. フォーマルな場でよく使う表現')
-      + field('collocations', 'よく使う表現（任意・「/」区切り）', w && w.collocations ? w.collocations.join(' / ') : '', 'e.g. align on the plan / align expectations')
+      + shareBanner
+      + field('word', '単語・熟語（英語）', w ? w.word : (isShareImport ? shareImportWord : ''), 'e.g. align on')
+      + field('meaning', '意味（日本語）', w ? w.meaning : (d.meaning || ''), 'e.g. 〜について合意する')
+      + (isShareImport ? field('pos', '品詞（任意）', d.pos || '', 'e.g. 動詞') : '')
+      + field('pron', '発音記号（任意）', w ? w.pron : (d.pron || ''), 'e.g. /əˈlaɪn ɒn/')
+      + fieldArea('example', '例文（任意・空欄でAI生成）', w ? w.example : (d.example || ''), "e.g. I'd like to align on two points.")
+      + fieldArea('usageTips', '使い方のコツ（任意）', w ? w.usageTips : (d.usageTips || ''), 'e.g. フォーマルな場でよく使う表現')
+      + field('collocations', 'よく使う表現（任意・「/」区切り）', w && w.collocations ? w.collocations.join(' / ') : (d.collocations ? d.collocations.join(' / ') : ''), 'e.g. align on the plan / align expectations')
       + '<div style="font-size:12px;color:var(--color-neutral-400);margin-top:8px">レベルカテゴリ</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + ALL_LEVELS.map(function (l) {
         var active = levelSel.indexOf(l) !== -1;
@@ -1100,9 +1171,11 @@
     var levelVal = JSON.parse(el.dataset.formLevels || '[]');
     if (!wordVal) { wordSaveError = '単語を入力してください'; renderWordSaveArea(); return; }
 
+    var isShareImport = wordFormMode === 'new' && !!wordFormSource;
+    var posVal = isShareImport ? (document.getElementById('vt-f-pos').value || '').trim() : '';
     var needsAI = !meaningVal || !exampleVal;
-    // pos/exampleJa/contrast/pitfallは手動フォームに入力欄がないため、AI生成時のみ
-    // 埋める(2026-11-22、Famiの依頼#5: 今後追加される語にも同じ形式を)。
+    // pos/exampleJa/contrast/pitfallは手動フォームに入力欄がない(共有登録のposを除く)ため、
+    // AI生成時のみ埋める(2026-11-22、Famiの依頼#5: 今後追加される語にも同じ形式を)。
     var proceed = function (meaning, example, pron, level, usageTips, collocations, pos, exampleJa, contrast, pitfall) {
       beginWordSave('fetch');
       var action;
@@ -1114,24 +1187,23 @@
         if (pitfall) patch.pitfall = pitfall;
         action = persistWordPatch(wordFormId, patch, onWordSaveProgress);
       } else {
-        action = submitNewWord(wordVal, meaning, example, pron, level.length ? level : levelVal, usageTips, collocations, onWordSaveProgress, pos, exampleJa, contrast, pitfall);
+        action = submitNewWord(wordVal, meaning, example, pron, level.length ? level : levelVal, usageTips, collocations, onWordSaveProgress, pos, exampleJa, contrast, pitfall,
+          wordFormSource || undefined, wordFormSource || undefined);
       }
       action.then(function () {
         endWordSaveSuccess();
         App.toast((wordFormMode === 'edit' ? '「' + wordVal + '」を更新しました' : '「' + wordVal + '」を追加しました'), 'success');
-        wordFormOpen = false; renderList();
+        wordFormOpen = false; wordFormSource = ''; shareImportWord = null; shareDraftData = null; shareDraftStatus = null; renderList();
       }).catch(endWordSaveFailure);
     };
 
     if (needsAI && S.GEM_KEY) {
       beginWordSave('ai');
-      var prompt = '以下の英単語/熟語についてビジネス英語学習者向けの情報をJSONのみで返してください。説明文は不要です。\n単語: ' + wordVal + '\n\n'
-        + '{"pron":"IPA発音記号","pos":"品詞(名詞/動詞/形容詞/副詞/熟語 等、短く)","meaning":"日本語の意味（簡潔に）","example":"ビジネスシーンでの英語例文","exampleJa":"その例文の日本語訳","level":["難易度カテゴリ（ビジネス英語/TOEIC800/TOEIC900+/医療等）"],"usageTips":"使い方のコツ（日本語1文）","collocations":["よく使う表現1","よく使う表現2"],"contrast":"似た語との違い(自然な比較対象があれば1文、無ければ空文字)","pitfall":"間違えやすい点(あれば1文、無ければ空文字)"}';
-      S.callGeminiText([{ text: prompt }], { temperature: 0.3, maxOutputTokens: 1024 }).then(function (txt) {
+      S.callGeminiText([{ text: aiDraftPromptFor(wordVal) }], { temperature: 0.3, maxOutputTokens: 1024 }).then(function (txt) {
         var parsed = S.parseJsonFromModelText(txt);
         proceed(meaningVal || parsed.meaning || '', exampleVal || parsed.example || '', pronVal || parsed.pron || '', parsed.level || [],
           usageTipsVal || parsed.usageTips || '', collocationsVal.length ? collocationsVal : (parsed.collocations || []),
-          parsed.pos || '', parsed.exampleJa || '', parsed.contrast || '', parsed.pitfall || '');
+          posVal || parsed.pos || '', parsed.exampleJa || '', parsed.contrast || '', parsed.pitfall || '');
       }).catch(function (err) {
         var reason = (err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー';
         endWordSaveFailure(new Error('AI生成に失敗しました（' + reason + '）。手動で入力してください'));
@@ -1140,7 +1212,8 @@
       wordSaveError = '意味・例文が未入力で、GeminiキーもURLにありません。手動で入力してください';
       renderWordSaveArea();
     } else {
-      proceed(meaningVal, exampleVal, pronVal, [], usageTipsVal, collocationsVal);
+      var draft = (isShareImport && shareDraftData) ? shareDraftData : {};
+      proceed(meaningVal, exampleVal, pronVal, [], usageTipsVal, collocationsVal, posVal || draft.pos || '', draft.exampleJa || '', draft.contrast || '', draft.pitfall || '');
     }
   }
   // 2026-11-29: データの読み書きとUIの出し分けを分離した(Famiの指摘調査で見つかった、
@@ -1194,10 +1267,10 @@
     list.forEach(function (w) { var n = parseInt((w.id || '').replace(/\D/g, ''), 10); if (!isNaN(n) && n > maxId) maxId = n; });
     return 'w' + String(maxId + 1).padStart(3, '0');
   }
-  function submitNewWord(wordVal, meaning, example, pron, level, usageTips, collocations, onProgress, pos, exampleJa, contrast, pitfall) {
+  function submitNewWord(wordVal, meaning, example, pron, level, usageTips, collocations, onProgress, pos, exampleJa, contrast, pitfall, scriptIdVal, sourceVal) {
     var newWord = { id: null, word: wordVal, pron: pron, pos: pos || '', meaning: meaning, example: example,
       exampleJa: exampleJa || '', contrast: contrast || '', pitfall: pitfall || '',
-      source: '', scriptId: 'custom', added: S.todayStr(),
+      source: sourceVal || '', scriptId: scriptIdVal || 'custom', added: S.todayStr(),
       level: level, usageTips: usageTips || '', collocations: collocations || [], otherMeanings: [], interval: 1, nextReview: S.todayStr(), reviewCount: 0, streak: 0, missCount: 0, lastMissed: '' };
     if (!S.GH_TOKEN) {
       newWord.id = nextWordId(words);
