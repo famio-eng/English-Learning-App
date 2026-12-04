@@ -457,6 +457,19 @@
     });
   }
 
+  // 2026-12-04(Anuvilia経由のFami依頼: goFluent連携): マイページからdata/profile-config.json
+  // (非公開データリポジトリ)の値を1項目だけ更新する汎用ヘルパー。saveGeminiKeyと同様、
+  // 保存成功後にShared.profileへ反映するだけで値はログに残さない。
+  function saveProfileField(key, value) {
+    return apiPutJson('data/profile-config.json', function (obj) {
+      obj = obj || {};
+      obj[key] = value;
+      return obj;
+    }, '⚙️ 設定を更新: ' + key).then(function () {
+      global.Shared.profile[key] = value;
+    });
+  }
+
   // 単語帳の1日の上限計算(復習と新しい語を別枠にする、2026-11-29のFami依頼)。
   // vocab.js(実際のセッション)とdashboard.js(ホームの今日の計画プレビュー)が
   // 別々に同じ計算を実装すると将来ずれる(実際、以前はそうなっていた)ため、ここに
@@ -483,6 +496,7 @@
     profile: {}, // data/profile-config.jsonの中身をObject.assignで書き込む(ログイン後、非同期)
     clearStoredToken: clearStoredToken,
     saveGeminiKey: saveGeminiKey,
+    saveProfileField: saveProfileField,
     b64EncodeUtf8: b64EncodeUtf8,
     b64DecodeUtf8: b64DecodeUtf8,
     apiGet: apiGet,

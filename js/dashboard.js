@@ -6,23 +6,35 @@
   var S = window.Shared;
 
   // ── constants ported from dashboard.html ──
+  // 2026-12-04(Anuvilia経由のFami依頼: goFluent導入): シャドーイング/リスニングの
+  // 枠はいったんgoFluentに置き換える(案B)。試して微妙なら戻したいとのことなので、
+  // 元のdef自体は消さずPAUSED_SHADOWING_TASKS_DEFに退避してある(戻す時はgoFluentの
+  // 行をコメントアウトし、各曜日にこちらの該当分を足せばよい)。週1回の
+  // ChatGPTセッション(dialogue/weeklyReport)は変更なし。
+  var PAUSED_SHADOWING_TASKS_DEF = {
+    0: { key: 'shadowing', label: 'シャドーイング 0.7倍速 3回通し', priority: 'must', auto: true },
+    1: { key: 'shadowing', label: '速度を上げながら録音・AI評価', priority: 'must', auto: true },
+    2: { key: 'shadowing', label: '速度を上げながら録音・AI評価', priority: 'must', auto: true },
+    6: { key: 'shadowing', label: 'シャドーイング初回練習', priority: 'must', auto: true },
+  };
+  var GOFLUENT_TASK = { key: 'goFluent', label: 'goFluent（最低10分）', priority: 'must', auto: false };
   var DAILY_TASKS_DEF = {
-    0: [{ key: 'shadowing', label: 'シャドーイング 0.7倍速 3回通し', priority: 'must', auto: true }, { key: 'vocab', label: '単語復習（SM-2）', priority: 'must', auto: true }],
-    1: [{ key: 'shadowing', label: '速度を上げながら録音・AI評価', priority: 'must', auto: true }],
-    2: [{ key: 'shadowing', label: '速度を上げながら録音・AI評価', priority: 'must', auto: true }],
-    3: [{ key: 'dialogue', label: 'Pimsleur式対話練習（ChatGPT）', priority: 'optional', auto: false }],
-    4: [{ key: 'dialogue', label: 'Pimsleur式対話練習（ChatGPT）', priority: 'optional', auto: false }],
-    5: [{ key: 'vocab', label: 'SM-2に従った単語復習', priority: 'must', auto: true }],
-    6: [{ key: 'weeklyReport', label: '今週のレポートを生成', priority: 'must', auto: false }, { key: 'dialogue', label: 'ChatGPTで壁打ち・スクリプト作成', priority: 'must', auto: false }, { key: 'shadowing', label: 'シャドーイング初回練習', priority: 'must', auto: true }, { key: 'vocab', label: '単語帳 初回学習', priority: 'optional', auto: true }],
+    0: [GOFLUENT_TASK, { key: 'vocab', label: '単語復習（SM-2）', priority: 'must', auto: true }],
+    1: [GOFLUENT_TASK],
+    2: [GOFLUENT_TASK],
+    3: [GOFLUENT_TASK, { key: 'dialogue', label: 'Pimsleur式対話練習（ChatGPT）', priority: 'optional', auto: false }],
+    4: [GOFLUENT_TASK, { key: 'dialogue', label: 'Pimsleur式対話練習（ChatGPT）', priority: 'optional', auto: false }],
+    5: [GOFLUENT_TASK, { key: 'vocab', label: 'SM-2に従った単語復習', priority: 'must', auto: true }],
+    6: [{ key: 'weeklyReport', label: '今週のレポートを生成', priority: 'must', auto: false }, { key: 'dialogue', label: 'ChatGPTで壁打ち・スクリプト作成', priority: 'must', auto: false }, GOFLUENT_TASK, { key: 'vocab', label: '単語帳 初回学習', priority: 'optional', auto: true }],
   };
   var PAST_TASK_DEFS_BY_DOW = {
-    6: [{ key: 'shadowing', label: 'シャドーイング' }, { key: 'vocab', label: '単語復習' }, { key: 'weeklyReport', label: '週次レポート' }, { key: 'dialogue', label: 'スクリプト作成（対話）' }, { key: 'monologue', label: '独り言 10分' }],
-    0: [{ key: 'shadowing', label: 'シャドーイング' }, { key: 'vocab', label: '単語復習' }, { key: 'monologue', label: '独り言 10分' }],
-    1: [{ key: 'shadowing', label: 'シャドーイング 録音' }, { key: 'monologue', label: '独り言 10分' }],
-    2: [{ key: 'shadowing', label: 'シャドーイング 録音' }, { key: 'monologue', label: '独り言 10分' }],
-    3: [{ key: 'dialogue', label: '対話練習' }, { key: 'monologue', label: '独り言 10分' }],
-    4: [{ key: 'dialogue', label: '対話練習' }, { key: 'monologue', label: '独り言 10分' }],
-    5: [{ key: 'vocab', label: '単語復習' }, { key: 'monologue', label: '独り言 10分' }],
+    6: [{ key: 'goFluent', label: 'goFluent' }, { key: 'vocab', label: '単語復習' }, { key: 'weeklyReport', label: '週次レポート' }, { key: 'dialogue', label: 'スクリプト作成（対話）' }, { key: 'monologue', label: '独り言 10分' }],
+    0: [{ key: 'goFluent', label: 'goFluent' }, { key: 'vocab', label: '単語復習' }, { key: 'monologue', label: '独り言 10分' }],
+    1: [{ key: 'goFluent', label: 'goFluent' }, { key: 'monologue', label: '独り言 10分' }],
+    2: [{ key: 'goFluent', label: 'goFluent' }, { key: 'monologue', label: '独り言 10分' }],
+    3: [{ key: 'goFluent', label: 'goFluent' }, { key: 'dialogue', label: '対話練習' }, { key: 'monologue', label: '独り言 10分' }],
+    4: [{ key: 'goFluent', label: 'goFluent' }, { key: 'dialogue', label: '対話練習' }, { key: 'monologue', label: '独り言 10分' }],
+    5: [{ key: 'goFluent', label: 'goFluent' }, { key: 'vocab', label: '単語復習' }, { key: 'monologue', label: '独り言 10分' }],
   };
   var DAY_JA = ['日', '月', '火', '水', '木', '金', '土'];
   // 2026-11-27(Anuviliaの指摘): short/casual/formal・sop-status-report・
@@ -215,8 +227,7 @@
   function weekScheduleHtml() {
     var today = new Date().getDay();
     return [0, 1, 2, 3, 4, 5, 6].map(function (dow) {
-      var isShadow = dow % 2 === 0;
-      var label = isShadow ? 'シャドーイング' : 'リスニング';
+      var label = 'goFluent';
       var isToday = dow === today;
       return '<div style="flex:1;min-width:0;text-align:center;padding:7px 2px;border-radius:var(--radius-sm);background:' + (isToday ? 'rgba(var(--color-accent-rgb),.15)' : 'transparent') + ';border:1px solid ' + (isToday ? 'var(--color-accent)' : 'var(--color-neutral-700)') + '">'
         + '<div style="font-size:11px;font-weight:500;color:' + (isToday ? 'var(--color-text)' : 'var(--color-neutral-400)') + '">' + DAY_JA[dow] + '</div>'
@@ -696,15 +707,37 @@
       + '</div>'
       + '<button class="btn btn-primary btn-block" style="margin-top:10px;font-weight:600' + (vocabDone ? ';opacity:.55' : '') + '" onclick="DashboardTab.startTodayVocab()">' + (vocabDone ? S.icon('check', 16) + 'Done' : S.icon('bookOpen', 16) + 'Review') + '</button>'
       + drillSectionHtml(qs)
-      + shadowListenSlotHtml()
+      + goFluentSlotHtml()
       + '</div>';
   }
 
-  // 「今日の1セット」3枠目(2026-11-22追加、Famiの依頼「単語復習・ドリル以外が詳細に
-  // 隠れているのはどうか」への対応)。曜日で発音(シャドーイング)/リスニングを交互にし、
-  // PracticeTab.pickScriptForで未練習優先のスクリプトを1つ自動選択する。ビジネス英語に
-  // フォーカスする方針になったため(2026-11-22、Famiの指摘「旅行が終わったので隔週の
-  // ビジネス/旅行交互をやめる」)、カテゴリは常にbusiness固定。
+  // 「今日の1セット」3枠目(2026-12-04、Anuvilia経由のFami依頼でgoFluentに置き換え。
+  // 元のシャドー/リスニング枠はshadowListenSlotHtmlとして下に残したまま呼び出しを
+  // 外してあるだけなので、戻す時はここの呼び出しを差し替えればよい)。goFluentの
+  // URLはマイページで設定した値(S.profile.goFluentUrl)を使う。開いたら今日は
+  // 完了扱いにし、やり切れなかった日は「過去の記録を修正」で手動で直せる
+  // (PAST_TASK_DEFS_BY_DOWにgoFluentを追加済み)。
+  function goFluentUrl() { return (S.profile && S.profile.goFluentUrl) || ''; }
+  function openGoFluent() {
+    var url = goFluentUrl();
+    if (!url) { App.toast('マイページでgoFluentのURLを設定してください'); App.switchTab('profile'); return; }
+    window.open(url, '_blank');
+    markTaskDone('goFluent');
+  }
+  function goFluentSlotHtml() {
+    var done = !!dailyTaskState.goFluent;
+    return '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--color-neutral-700)">'
+      + '<div style="display:flex;align-items:center;gap:10px">' + iconChipHtml(S.icon('zap', 18), '--color-info')
+      + '<span style="font-size:15.5px;color:var(--color-neutral-100);flex:1;min-width:0">goFluent <b style="color:var(--color-text)">文法・スクリプト／ライティング・スピーキング</b></span>'
+      + nextBadgeHtml('goFluent', '--color-info') + ringSvg(moduleWeekCount('goFluent'), 7, 'var(--color-info)', 30)
+      + '</div>'
+      + '<button class="btn btn-fill-info btn-block" style="margin-top:10px;font-weight:600' + (done ? ';opacity:.55' : '') + '" onclick="DashboardTab.openGoFluent()">' + (done ? S.icon('check', 16) + 'Done' : S.icon('arrowRight', 16) + 'Open') + '</button>'
+      + '<div style="font-size:10.5px;color:var(--color-neutral-500);margin-top:6px">開くと今日分は完了として記録されます。やり切れなかった日は下の「過去の記録を修正」でチェックを外せます</div>'
+      + '</div>';
+  }
+
+  // 2026-12-04時点で休止中(goFluentSlotHtmlに置き換え、呼び出し元なし)。再開する場合は
+  // todaySetCardHtml()内の呼び出しをこちらに戻す。
   function shadowListenSlotHtml() {
     var pick = (window.PracticeTab && window.PracticeTab.pickScriptFor) ? window.PracticeTab.pickScriptFor('business') : null;
     if (!pick) return '';
@@ -765,8 +798,8 @@
   // 2026-11-24、Fami「見方がよくわからない」への対応で、見出しの日本語併記・
   // 曜日/週ラベル・今日のマスの目印・未来日の点線表示・凡例・%の説明・
   // マスタップでの内訳表示を追加。
-  var HEATMAP_KEYS = ['vocab', 'shadowing', 'instantDrill'];
-  var HEATMAP_LABELS = { vocab: '単語復習', shadowing: 'シャドー/リスニング', instantDrill: '瞬発力ドリル' };
+  var HEATMAP_KEYS = ['vocab', 'goFluent', 'instantDrill'];
+  var HEATMAP_LABELS = { vocab: '単語復習', goFluent: 'goFluent', instantDrill: '瞬発力ドリル' };
   var HEATMAP_DOW = ['月', '火', '水', '木', '金', '土', '日'];
   function mondayOf(d) {
     var c = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -840,7 +873,7 @@
     var lastScore = recentRecords[0] && recentRecords[0].score != null ? recentRecords[0].score + '点' : '—';
     return '<div class="card">'
       + '<div class="card-kicker">今週のスケジュール</div>'
-      + '<div style="font-size:11px;color:var(--color-neutral-400);margin-top:2px">毎日: 単語復習+瞬発力ドリル／曜日でシャドーイング・リスニングが交互</div>'
+      + '<div style="font-size:11px;color:var(--color-neutral-400);margin-top:2px">毎日: 単語復習+瞬発力ドリル+goFluent（最低10分）</div>'
       + '<div style="display:flex;gap:4px;margin-top:8px">' + weekScheduleHtml() + '</div>'
       + '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--color-neutral-700)">' + consistencyHeatmapHtml() + '</div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-neutral-700)">'
@@ -1322,7 +1355,7 @@
     setDrillMode: setDrillMode, showDrillHint: showDrillHint, startTyping: startTyping, cancelTyping: cancelTyping, submitTyped: submitTyped,
     toggleDrillRec: toggleDrillRec, nextAfterDrillFeedback: nextAfterDrillFeedback, quickChatGPT: quickChatGPT,
     speakHighlight: speakHighlight, toggleHighlightNote: toggleHighlightNote, toggleHeatmapDay: toggleHeatmapDay,
-    retryDrillGrade: retryDrillGrade,
+    retryDrillGrade: retryDrillGrade, openGoFluent: openGoFluent,
   };
 
   App.registerTab('home', { onShow: renderHome });

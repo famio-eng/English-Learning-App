@@ -11,6 +11,12 @@
   // DOM要素から都度読み取るだけにする(変数にも、ログにも残さない)。
   var geminiKeyFormOpen = false;
   var geminiKeySaving = false;
+  // 2026-12-04(Anuvilia経由のFami依頼: goFluent連携): ホームの「今日の1セット」の
+  // goFluentを開くボタンで使うURL(会社のSSO/ブラウザ版)を、Geminiキーと同じ
+  // パターンでマイページから設定できるようにする。ただし保存先はこちらは秘密情報
+  // ではないdata/profile-config.json。
+  var goFluentUrlFormOpen = false;
+  var goFluentUrlSaving = false;
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
@@ -69,6 +75,42 @@
       + body + '</div>';
   }
 
+  // goFluentの(ブラウザ版)URLの設定/変更カード。
+  function goFluentUrlCardHtml() {
+    var cur = (S.profile && S.profile.goFluentUrl) || '';
+    var showForm = !cur || goFluentUrlFormOpen;
+    var body;
+    if (showForm) {
+      body = '<input type="url" id="gofluent-url-input" autocomplete="off" class="field" placeholder="https://..." value="' + esc(cur) + '" style="width:100%;margin-top:8px;box-sizing:border-box">'
+        + '<button class="btn btn-primary btn-block" style="margin-top:8px"' + (goFluentUrlSaving ? ' disabled' : '') + ' onclick="ProfileTab.saveGoFluentUrl()">' + (goFluentUrlSaving ? '保存中…' : '保存') + '</button>'
+        + (cur ? '<button class="btn btn-ghost btn-block" style="margin-top:6px"' + (goFluentUrlSaving ? ' disabled' : '') + ' onclick="ProfileTab.cancelGoFluentUrlEdit()">キャンセル</button>' : '');
+    } else {
+      body = '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:8px">'
+        + '<span style="font-size:12px;color:var(--color-neutral-400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(cur) + '</span>'
+        + '<button class="btn btn-secondary" style="font-size:12px;padding:6px 12px;flex-shrink:0" onclick="ProfileTab.openGoFluentUrlEdit()">変更する</button></div>';
+    }
+    return '<div class="card" style="margin-top:10px"><div class="card-kicker">goFluentのURL</div>'
+      + '<div style="font-size:11.5px;color:var(--color-neutral-500);margin-top:2px">ホーム「今日の1セット」のgoFluentを開くボタンで使います（ブラウザ版のURL）</div>'
+      + body + '</div>';
+  }
+  function openGoFluentUrlEdit() { goFluentUrlFormOpen = true; render(); }
+  function cancelGoFluentUrlEdit() { goFluentUrlFormOpen = false; render(); }
+  function saveGoFluentUrl() {
+    var el = document.getElementById('gofluent-url-input');
+    var url = el ? el.value.trim() : '';
+    if (!url) return;
+    goFluentUrlSaving = true; render();
+    S.saveProfileField('goFluentUrl', url).then(function () {
+      goFluentUrlSaving = false; goFluentUrlFormOpen = false;
+      App.toast('保存しました', 'success');
+      render();
+    }).catch(function (err) {
+      goFluentUrlSaving = false;
+      App.toast('保存に失敗しました(' + ((err && err.message) ? String(err.message).slice(0, 40) : '不明なエラー') + ')');
+      render();
+    });
+  }
+
   function render() {
     var el = document.getElementById('tab-profile');
     var userName = localStorage.getItem('profile_name') || 'Fami';
@@ -87,6 +129,7 @@
       + rowHtml('ヘルプ', 'LEARNING_PLAN.md参照')
       + '</div>';
     html += vocabCapCardHtml();
+    html += goFluentUrlCardHtml();
     html += geminiKeyCardHtml();
 
     html += '<button class="btn btn-ghost btn-block" style="margin-top:4px" onclick="ProfileTab.logout()">ログアウト</button>';
@@ -132,6 +175,7 @@
     openDayPicker: function () { dayPickerOpen = true; render(); }, setFixedDay: setFixedDay, logout: logout,
     openGeminiKeyEdit: openGeminiKeyEdit, cancelGeminiKeyEdit: cancelGeminiKeyEdit, saveGeminiKey: saveGeminiKey,
     setVocabCap: setVocabCap, setVocabNewCap: setVocabNewCap,
+    openGoFluentUrlEdit: openGoFluentUrlEdit, cancelGoFluentUrlEdit: cancelGoFluentUrlEdit, saveGoFluentUrl: saveGoFluentUrl,
   };
   App.registerTab('profile', { onShow: render });
 })();
