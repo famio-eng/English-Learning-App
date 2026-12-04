@@ -135,6 +135,7 @@
           exampleJa: w.exampleJa || '', contrast: w.contrast || '', pitfall: w.pitfall || '', personalNote: w.personalNote || '',
           source: w.source, scriptId: w.scriptId || '', added: w.added,
           level: w.level || [], otherMeanings: w.otherMeanings || [], usageTips: w.usageTips || '', collocations: w.collocations || [],
+          coreImage: w.coreImage || null,
           interval: p.interval !== undefined ? p.interval : (w.interval || 1),
           nextReview: p.nextReview || w.nextReview || S.todayStr(),
           reviewCount: p.reviewCount !== undefined ? p.reviewCount : (w.reviewCount || 0),
@@ -259,6 +260,7 @@
         exampleJa: w.exampleJa || '', contrast: w.contrast || '', pitfall: w.pitfall || '', personalNote: w.personalNote || '',
         source: w.source, scriptId: w.scriptId, added: w.added,
         level: w.level, otherMeanings: w.otherMeanings, usageTips: w.usageTips, collocations: w.collocations,
+        coreImage: w.coreImage || undefined,
         interval: w.interval, nextReview: w.nextReview, reviewCount: w.reviewCount, streak: w.streak, missCount: w.missCount || 0, lastMissed: w.lastMissed || '' };
     }) };
     // 2026-11-29(Famiの指摘調査): 以前はエラーを完全に握りつぶしており、復習の進捗が
@@ -704,6 +706,81 @@
   // 答え面の拡充(2026-11-22、Famiの依頼#2): 品詞→例文+訳→解説(ニュアンス/
   // 似た語との違い/間違えやすい点)→よく使う表現、の順で表示する共通部分。
   // フリップカード・プログレッシブリビールどちらの答え面からも使う。
+  // 2026-12-04(Anuvilia経由のFami依頼: 単語のコアイメージ、Famiが試作にOKを出した
+  // ので本番導入): 写真で中心イメージが伝わる語(具体的な名詞・場面)はPixabayの
+  // 無料写真(Pixabay Content License: 商用・改変・再配布OK、表示義務なし)を使い、
+  // 熟語・句動詞など写真で伝わりにくい語は手描きSVG線画を使う。どの語にどちらを
+  // 使うか・キャプション・写真の出典は、コードではなくdata/vocab.json側の各単語の
+  // coreImageフィールドに持たせる(対象語を増やす時にコード変更が要らないように
+  // するため)。SVGの描画ロジックだけがコード側(CORE_IMAGE_SVG_BUILDERS)に残る。
+  var CI_ACTIVE = 'var(--color-accent)', CI_FADE = 'var(--color-neutral-500)', CI_LINE = 'var(--color-text)';
+  function ciPerson(cx, cy, color) {
+    return '<circle cx="' + cx + '" cy="' + (cy - 9) + '" r="6" fill="none" stroke="' + color + '" stroke-width="2.2"/>'
+      + '<path d="M ' + (cx - 9) + ' ' + (cy + 10) + ' Q ' + cx + ' ' + (cy - 3) + ' ' + (cx + 9) + ' ' + (cy + 10) + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round"/>';
+  }
+  function ciArrow(x1, x2, y, color) {
+    var dir = x2 > x1 ? 1 : -1;
+    return '<line x1="' + x1 + '" y1="' + y + '" x2="' + (x2 - dir * 7) + '" y2="' + y + '" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round"/>'
+      + '<path d="M ' + (x2 - dir * 9) + ' ' + (y - 5) + ' L ' + x2 + ' ' + y + ' L ' + (x2 - dir * 9) + ' ' + (y + 5) + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+  function ciBox(cx, cy) { return '<rect x="' + (cx - 7) + '" y="' + (cy - 7) + '" width="14" height="14" rx="3" fill="var(--color-bg)" stroke="' + CI_LINE + '" stroke-width="2"/>'; }
+  function ciWrap(inner, w, h) { return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" style="max-width:220px;height:auto;display:block;margin:0 auto" fill="none">' + inner + '</svg>'; }
+  function ciHandoff(activeSide) {
+    var leftColor = activeSide === 'left' ? CI_ACTIVE : CI_FADE;
+    var rightColor = activeSide === 'right' ? CI_ACTIVE : CI_FADE;
+    var arrowColor = activeSide === 'left' ? leftColor : rightColor;
+    return ciWrap(ciPerson(22, 34, leftColor) + ciPerson(108, 34, rightColor) + ciArrow(36, 94, 34, arrowColor) + ciBox(65, 34), 130, 60);
+  }
+  function ciCloseOut() {
+    var y = 34;
+    var inner = '<rect x="14" y="' + (y - 10) + '" width="26" height="20" rx="3" fill="none" stroke="' + CI_FADE + '" stroke-width="2" stroke-dasharray="3 3"/>'
+      + '<path d="M 14 ' + (y - 10) + ' L 8 ' + (y - 18) + ' M 40 ' + (y - 10) + ' L 46 ' + (y - 18) + '" stroke="' + CI_FADE + '" stroke-width="2" stroke-linecap="round"/>'
+      + ciArrow(48, 82, y, CI_ACTIVE)
+      + '<rect x="90" y="' + (y - 10) + '" width="26" height="20" rx="3" fill="var(--color-bg)" stroke="' + CI_ACTIVE + '" stroke-width="2"/>'
+      + '<path d="M 96 ' + y + ' L 101 ' + (y + 5) + ' L 110 ' + (y - 6) + '" fill="none" stroke="' + CI_ACTIVE + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+    return ciWrap(inner, 130, 60);
+  }
+  // 2026-12-04追加: unauthorized access用。試作の鍵だけの写真では「許可なく入り込む」
+  // 動きが伝わらない、というFamiの指摘で写真から線画に差し替え。人が錠のかかった
+  // 箱(保護対象)に近づくが、中間の禁止マーク(進入不可)で止められる、という3要素の
+  // 構図にして「許可されていないアクセスが止められる」ことを表す。
+  function ciBlockedAccess() {
+    var y = 34;
+    var lockCx = 100, lockTop = y - 12;
+    var inner = ciPerson(22, y, CI_FADE)
+      + '<circle cx="55" cy="' + y + '" r="13" fill="none" stroke="var(--color-error)" stroke-width="2.4"/>'
+      + '<line x1="46" y1="' + (y + 9) + '" x2="64" y2="' + (y - 9) + '" stroke="var(--color-error)" stroke-width="2.4" stroke-linecap="round"/>'
+      + '<rect x="86" y="' + lockTop + '" width="28" height="22" rx="3" fill="var(--color-bg)" stroke="' + CI_ACTIVE + '" stroke-width="2"/>'
+      + '<path d="M ' + (lockCx - 8) + ' ' + lockTop + ' V ' + (lockTop - 10) + ' a 8 8 0 0 1 16 0 V ' + lockTop + '" fill="none" stroke="' + CI_ACTIVE + '" stroke-width="2.2"/>'
+      + '<circle cx="' + lockCx + '" cy="' + (lockTop + 11) + '" r="2.6" fill="' + CI_ACTIVE + '"/>';
+    return ciWrap(inner, 130, 60);
+  }
+  // SVGコアイメージの描画ロジックだけをここに残す(どの語にどのSVGを使うかは
+  // data/vocab.jsonの各単語のcoreImage.svgKeyが指定する)。
+  var CORE_IMAGE_SVG_BUILDERS = {
+    handoffRight: function () { return ciHandoff('right'); },
+    handoffLeft: function () { return ciHandoff('left'); },
+    closeOut: ciCloseOut,
+    blockedAccess: ciBlockedAccess,
+  };
+  // data/vocab.jsonのcoreImageフィールド: { type:'svg', svgKey:'...', caption:'...' }
+  // または { type:'photo', photo:'img/vocab/....jpg', caption:'...', credit:{source,author,url} }
+  function coreImageHtml(w) {
+    var ci = w.coreImage;
+    if (!ci) return '';
+    var media = ci.type === 'svg'
+      ? (CORE_IMAGE_SVG_BUILDERS[ci.svgKey] ? '<div style="margin-top:4px">' + CORE_IMAGE_SVG_BUILDERS[ci.svgKey]() + '</div>' : '')
+      : (ci.photo ? '<img src="' + esc(ci.photo) + '" alt="' + esc(w.word) + '" style="margin-top:4px;max-width:100%;max-height:160px;border-radius:var(--radius-sm);object-fit:cover">' : '');
+    var creditLine = (ci.credit && ci.credit.source)
+      ? '<div style="font-size:9.5px;color:var(--color-neutral-500);margin-top:4px">Photo: <a href="' + esc(ci.credit.url || '') + '" target="_blank" rel="noopener" style="color:inherit">' + esc(ci.credit.source) + (ci.credit.author ? ' / ' + esc(ci.credit.author) : '') + '</a></div>'
+      : '';
+    return '<div style="margin-top:10px;padding:10px 8px;background:var(--color-neutral-900);border:1px solid var(--color-neutral-700);border-radius:var(--radius-sm);text-align:center">'
+      + '<div class="card-kicker" style="font-size:9.5px;text-align:left">コアイメージ</div>'
+      + media
+      + (ci.caption ? '<div style="font-size:11px;color:var(--color-neutral-300);margin-top:6px">' + esc(ci.caption) + '</div>' : '')
+      + creditLine
+      + '</div>';
+  }
   function wordExplanationHtml(w, speakFn) {
     var exEsc = w.example ? esc(w.example).replace(/'/g, "\\'") : '';
     // 2026-12-02(Anuvilia経由のFami依頼): 答え面にカテゴリー・レベル(単語データの
@@ -746,7 +823,7 @@
         + '<div style="font-size:11.5px;color:var(--color-neutral-300);line-height:1.6;margin-top:2px">' + esc(w.personalNote).replace(/\n/g, '<br>') + '</div>'
         + '</div>'
       : '';
-    return posRow + exampleBlock + explainBlock + collocBlock + noteBlock;
+    return posRow + coreImageHtml(w) + exampleBlock + explainBlock + collocBlock + noteBlock;
   }
   function revealCardHtml(item) {
     var w = item.word;
