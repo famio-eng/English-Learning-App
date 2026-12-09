@@ -833,7 +833,7 @@ var SCRIPTS = [
       hint: { words: ["didn't get a chance", 'made a real difference'], opening: "I didn't" },
       explanation: '会議中に言えなかった感謝を、後からメールやチャットで伝える時の自然な切り出し方。',
       note: { scene: '会議中に言えなかった感謝を、後からメールやチャットで伝える場面' } },
-    { en: "I'd like to recognize [Name] for the effort they put into getting this resolved.", ja: '〇〇さんを紹介したいのですが、解決のために本当に頑張ってくれました。', difficulty: 'medium', category: 'gratitude',
+    { en: "I'd like to recognize [Name] for the effort they put into getting this resolved.", ja: '〇〇さんの頑張りを称えたいと思います。解決のために力を尽くしてくれました。', difficulty: 'medium', category: 'gratitude',
       hint: { words: ['recognize', 'the effort they put into'], opening: "I'd like" },
       explanation: 'recognize [Name] for ___は「〇〇さんの功績を認める・称える」。call out [Name]は「批判する・指摘する」の連想があるため避ける。くだけた言い方なら give a shout-out to [Name] も使える。',
       note: { scene: '上司や他部署の前で、メンバーの功績を具体的に伝える場面', caution: '人前で褒められるのを好まない人もいるため、本人の性格に合わせて個別に伝える方法も検討する' } },
