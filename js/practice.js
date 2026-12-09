@@ -795,12 +795,11 @@ var SCRIPTS = [
       hint: { words: ['touch base', 'next week'], opening: "Let's touch" },
       explanation: 'touch baseは「軽く連絡を取り合う、状況確認する」。contact againより自然でカジュアルなビジネス表現。',ipa:"/lɛts tʊtʃ beɪs əˈgɛn nɛkst wiːk/",note:{"scene":"定期的な進捗確認の約束をする場面","nuance":"軽くカジュアルだがビジネスでも自然に使われる","alt":"Let's check in again next week.","caution":"touch baseはtheを入れない(touch the baseとはしない)"} },
   ];
-  // 2026-12-09(Anuvilia経由のFami依頼: 会議でとっさに感謝・労いの言葉が出てこなかった
-  // ことへの対応): 瞬発力ドリル向けの感謝・労いフレーズ。単語帳側(data/vocab.json、
-  // scriptId:'gratitude')にも同じ内容を登録済みで、そちらはSM-2の間隔反復で長期的に
-  // 復習する。こちらは毎日のドリルで「とっさに」口から出る練習をする用途。
-  // category:'gratitude'を付け、todayDrillQuestions()側で毎日1問はここから
-  // 出すようにしている(頻度はFamiの依頼どおり目安であり、固定の終了日は設けていない)。
+  // 感謝・労いフレーズの練習(2026-12-09)。瞬発力ドリル向け。単語帳側
+  // (data/vocab.json、scriptId:'gratitude')にも同じ内容を登録済みで、そちらは
+  // SM-2の間隔反復で長期的に復習する。category:'gratitude'を付け、
+  // todayDrillQuestions()側で毎日1問はここから出すようにしている
+  // (頻度は目安であり、固定の終了日は設けていない)。
   var GRATITUDE_DRILL_SENTENCES = [
     { en: 'Thank you all for the effort on this. Great work, everyone.', ja: 'みなさんの頑張りに感謝します。本当によくやってくれました。', difficulty: 'easy', category: 'gratitude',
       hint: { words: ['effort', 'great work'], opening: 'Thank you' },
@@ -826,7 +825,7 @@ var SCRIPTS = [
       hint: { words: ["wasn't an easy one", 'pushing through'], opening: "This wasn't" },
       explanation: "「sticking with it」は「耐えてくれて」というニュアンスになりやすいので避ける。「late nights」のように全員が遅くまで働いたと決めつけず、「a lot of effort」を基本にする。",
       note: { scene: '大変だった期間・プロジェクトの後に、チームを労う場面', caution: '「sticking with it」「late nights」のような決めつけた表現は避ける' } },
-    { en: 'Great work on this one.', ja: 'これは本当によくやりました。', difficulty: 'easy', category: 'gratitude',
+    { en: 'Great work on this one.', ja: 'この件、すばらしい仕事でした。', difficulty: 'easy', category: 'gratitude',
       hint: { words: ['great work'], opening: 'Great work' },
       explanation: "締めの一言はシンプルに留めるのが無難。「Let's keep this momentum going」は、終わった直後だと次を求める響きになることがある。",
       note: { scene: '締めの一言', caution: "「Let's keep this momentum going」は終わった直後だと次を求める響きになることがある" } },
@@ -834,9 +833,9 @@ var SCRIPTS = [
       hint: { words: ["didn't get a chance", 'made a real difference'], opening: "I didn't" },
       explanation: '会議中に言えなかった感謝を、後からメールやチャットで伝える時の自然な切り出し方。',
       note: { scene: '会議中に言えなかった感謝を、後からメールやチャットで伝える場面' } },
-    { en: 'I want to call out [Name] — they put in a lot of effort to get this resolved.', ja: '〇〇さんを紹介したいのですが、解決のために本当に頑張ってくれました。', difficulty: 'medium', category: 'gratitude',
-      hint: { words: ['call out', 'a lot of effort'], opening: 'I want' },
-      explanation: 'call out [Name]は「〇〇さんを名指しで紹介する」。人前で個人の功績を伝える定番表現。',
+    { en: "I'd like to recognize [Name] for the effort they put into getting this resolved.", ja: '〇〇さんを紹介したいのですが、解決のために本当に頑張ってくれました。', difficulty: 'medium', category: 'gratitude',
+      hint: { words: ['recognize', 'the effort they put into'], opening: "I'd like" },
+      explanation: 'recognize [Name] for ___は「〇〇さんの功績を認める・称える」。call out [Name]は「批判する・指摘する」の連想があるため避ける。くだけた言い方なら give a shout-out to [Name] も使える。',
       note: { scene: '上司や他部署の前で、メンバーの功績を具体的に伝える場面', caution: '人前で褒められるのを好まない人もいるため、本人の性格に合わせて個別に伝える方法も検討する' } },
   ];
   // ホームの瞬発力ミニドリル向け。会話タブの既存スクリプトの日英対訳
