@@ -795,6 +795,50 @@ var SCRIPTS = [
       hint: { words: ['touch base', 'next week'], opening: "Let's touch" },
       explanation: 'touch baseは「軽く連絡を取り合う、状況確認する」。contact againより自然でカジュアルなビジネス表現。',ipa:"/lɛts tʊtʃ beɪs əˈgɛn nɛkst wiːk/",note:{"scene":"定期的な進捗確認の約束をする場面","nuance":"軽くカジュアルだがビジネスでも自然に使われる","alt":"Let's check in again next week.","caution":"touch baseはtheを入れない(touch the baseとはしない)"} },
   ];
+  // 2026-12-09(Anuvilia経由のFami依頼: 会議でとっさに感謝・労いの言葉が出てこなかった
+  // ことへの対応): 瞬発力ドリル向けの感謝・労いフレーズ。単語帳側(data/vocab.json、
+  // scriptId:'gratitude')にも同じ内容を登録済みで、そちらはSM-2の間隔反復で長期的に
+  // 復習する。こちらは毎日のドリルで「とっさに」口から出る練習をする用途。
+  // category:'gratitude'を付け、todayDrillQuestions()側で毎日1問はここから
+  // 出すようにしている(頻度はFamiの依頼どおり目安であり、固定の終了日は設けていない)。
+  var GRATITUDE_DRILL_SENTENCES = [
+    { en: 'Thank you all for the effort on this. Great work, everyone.', ja: 'みなさんの頑張りに感謝します。本当によくやってくれました。', difficulty: 'easy', category: 'gratitude',
+      hint: { words: ['effort', 'great work'], opening: 'Thank you' },
+      explanation: '型: Thank you all for ___. 会議の締めでチーム全体に感謝を伝える定番の言い方。',
+      note: { scene: '会議の締めで、チーム全体に感謝を伝える場面', nuance: 'フォーマル〜ふつうの、締めくくりの定番の感謝の言い方' } },
+    { en: 'Thank you for working late to finish this — it really helped.', ja: '遅くまで対応してくれてありがとう。本当に助かりました。', difficulty: 'easy', category: 'gratitude',
+      hint: { words: ['working late', 'really helped'], opening: 'Thank you' },
+      explanation: '型: Thank you for ___ — it really helped. 何をしてくれたか(working late to finish this)を具体的に入れるのが型。',
+      note: { scene: '特定のメンバーの具体的な頑張りに、本人へ直接感謝を伝える場面', nuance: '何をしてくれたかを具体的に言うと伝わりやすい' } },
+    { en: "Thanks to Sarah for her support — it made a real difference.", ja: 'Sarahのサポートのおかげで、本当に助かりました。', difficulty: 'medium', category: 'gratitude',
+      hint: { words: ['thanks to', 'made a real difference'], opening: 'Thanks to' },
+      explanation: "「I couldn't have done this without you」は本当に不可欠だった時だけ使う強い表現。それ以外はこちらの控えめな言い方(Thanks to ___ for ...)が自然。",
+      note: { scene: '個人の貢献を、少し控えめな言い方で伝える場面', caution: "「I couldn't have done this without you」は強い表現なので使いどころを選ぶ" } },
+    { en: 'Thank you for your quick turnaround on this — we really appreciate it.', ja: '早急にご対応いただきありがとうございます。本当に助かりました。', difficulty: 'easy', category: 'gratitude',
+      hint: { words: ['quick turnaround', 'appreciate'], opening: 'Thank you' },
+      explanation: 'quick turnaroundは「対応の速さ」。社外・海外の担当者への感謝で頻出。',
+      note: { scene: '社外・海外の担当者に、対応の早さへ感謝を伝える場面' } },
+    { en: 'Thank you again for your quick turnaround — it really made a difference this week.', ja: '改めて、迅速なご対応ありがとうございました。今週は本当に助かりました。', difficulty: 'medium', category: 'gratitude',
+      hint: { words: ['thank you again', 'made a difference'], opening: 'Thank you' },
+      explanation: 'Thank you againは、口頭で伝えた感謝をメール・チャットで改めて伝える時の自然な切り出し。',
+      note: { scene: '社外・海外の担当者へ、メールやチャットで改めてお礼を伝える場面' } },
+    { en: "This wasn't an easy one, and I appreciate everyone's effort pushing through it.", ja: '簡単な仕事ではありませんでしたが、みんなが頑張って乗り越えてくれたことに感謝しています。', difficulty: 'medium', category: 'gratitude',
+      hint: { words: ["wasn't an easy one", 'pushing through'], opening: "This wasn't" },
+      explanation: "「sticking with it」は「耐えてくれて」というニュアンスになりやすいので避ける。「late nights」のように全員が遅くまで働いたと決めつけず、「a lot of effort」を基本にする。",
+      note: { scene: '大変だった期間・プロジェクトの後に、チームを労う場面', caution: '「sticking with it」「late nights」のような決めつけた表現は避ける' } },
+    { en: 'Great work on this one.', ja: 'これは本当によくやりました。', difficulty: 'easy', category: 'gratitude',
+      hint: { words: ['great work'], opening: 'Great work' },
+      explanation: "締めの一言はシンプルに留めるのが無難。「Let's keep this momentum going」は、終わった直後だと次を求める響きになることがある。",
+      note: { scene: '締めの一言', caution: "「Let's keep this momentum going」は終わった直後だと次を求める響きになることがある" } },
+    { en: "I didn't get a chance to say this during the meeting, but I really appreciate your help with this. It made a real difference.", ja: '会議中に言いそびれてしまったのですが、今回のご協力に本当に感謝しています。大きな助けになりました。', difficulty: 'medium', category: 'gratitude',
+      hint: { words: ["didn't get a chance", 'made a real difference'], opening: "I didn't" },
+      explanation: '会議中に言えなかった感謝を、後からメールやチャットで伝える時の自然な切り出し方。',
+      note: { scene: '会議中に言えなかった感謝を、後からメールやチャットで伝える場面' } },
+    { en: 'I want to call out [Name] — they put in a lot of effort to get this resolved.', ja: '〇〇さんを紹介したいのですが、解決のために本当に頑張ってくれました。', difficulty: 'medium', category: 'gratitude',
+      hint: { words: ['call out', 'a lot of effort'], opening: 'I want' },
+      explanation: 'call out [Name]は「〇〇さんを名指しで紹介する」。人前で個人の功績を伝える定番表現。',
+      note: { scene: '上司や他部署の前で、メンバーの功績を具体的に伝える場面', caution: '人前で褒められるのを好まない人もいるため、本人の性格に合わせて個別に伝える方法も検討する' } },
+  ];
   // ホームの瞬発力ミニドリル向け。会話タブの既存スクリプトの日英対訳
   // (analyzed.sentences、difficulty/chunks/hint/explanationが付与済みのものを優先)
   // +上記の短文バンクをまとめて返す。difficulty未設定の古い文は'hard'扱い、
@@ -815,8 +859,8 @@ var SCRIPTS = [
       });
       return acc;
     }, []);
-    var fromEasyBank = EASY_DRILL_SENTENCES.map(function (x) {
-      return { en: x.en, ja: x.ja, scriptId: 'custom', difficulty: x.difficulty, chunks: null, hint: x.hint || null, explanation: x.explanation || null, ipa: x.ipa || null, note: x.note || null };
+    var fromEasyBank = EASY_DRILL_SENTENCES.concat(GRATITUDE_DRILL_SENTENCES).map(function (x) {
+      return { en: x.en, ja: x.ja, scriptId: 'custom', difficulty: x.difficulty, category: x.category || null, chunks: null, hint: x.hint || null, explanation: x.explanation || null, ipa: x.ipa || null, note: x.note || null };
     });
     return fromScripts.concat(fromEasyBank);
   }

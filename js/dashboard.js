@@ -255,11 +255,16 @@
   function todayDrillQuestions() {
     if (drillCache && drillCache.day === todayStr && drillCache.level === drillLevel) return drillCache.items;
     var pool = (window.PracticeTab && window.PracticeTab.getSentencePool) ? window.PracticeTab.getSentencePool() : [];
-    var order = drillLevel === 'easy' ? ['easy', 'medium', 'hard'] : drillLevel === 'medium' ? ['medium', 'easy', 'hard'] : ['hard', 'medium', 'easy'];
     var picked = [];
+    // 2026-12-09(Anuvilia経由のFami依頼: 感謝・労いフレーズ練習): 3問のうち1問は
+    // category:'gratitude'から出す。頻度・期間は目安であり固定の終了日は設けて
+    // いないので、変えたくなったらこの1行を調整すればよい。
+    var gratitudePool = pool.filter(function (p) { return p.category === 'gratitude'; });
+    if (gratitudePool.length) picked.push(seededShuffle(gratitudePool, todayStr + '-gratitude')[0]);
+    var order = drillLevel === 'easy' ? ['easy', 'medium', 'hard'] : drillLevel === 'medium' ? ['medium', 'easy', 'hard'] : ['hard', 'medium', 'easy'];
     order.forEach(function (lvl) {
       if (picked.length >= 3) return;
-      var subset = pool.filter(function (p) { return p.difficulty === lvl; });
+      var subset = pool.filter(function (p) { return p.difficulty === lvl && picked.indexOf(p) === -1; });
       var shuffled = seededShuffle(subset, todayStr + lvl);
       picked = picked.concat(shuffled.slice(0, 3 - picked.length));
     });
@@ -526,6 +531,13 @@
     }
     return html;
   }
+  // 2026-12-09(Anuvilia経由のFami依頼5「場違いな使い方を防ぐため、誰に・どんな状況で
+  // 言うのかを出題と一緒に出す」): note.scene(既存のq.noteフィールド)を、回答後の
+  // 解説ではなく出題中にも見えるようにする。
+  function sceneLineHtml(q) {
+    if (!q.note || !q.note.scene) return '';
+    return '<div style="font-size:11px;color:var(--color-accent-300);margin-top:4px">📍 ' + esc(q.note.scene) + '</div>';
+  }
   function explanationBlockHtml(q) {
     if (!q.explanation) return '';
     return '<div style="display:flex;gap:6px;margin-top:10px;padding:8px 10px;background:rgba(var(--color-accent-rgb),.1);border-radius:var(--radius-sm);font-size:11.5px;color:var(--color-neutral-300);line-height:1.6">'
@@ -587,12 +599,12 @@
           + '<button class="btn btn-secondary" style="flex:1;font-size:12.5px" onclick="DashboardTab.revealDrill()">Answer</button>'
           + '</div>';
       }
-      body = chunkLinesHtml(q, 'ja', 'var(--color-neutral-100)')
+      body = chunkLinesHtml(q, 'ja', 'var(--color-neutral-100)') + sceneLineHtml(q)
         + '<div style="font-size:11px;color:var(--color-neutral-500);margin-top:6px">' + progressLabel + ' 英語で言ってみてから確認する</div>'
         + hintBlockHtml(q) + actions;
     } else { // revealed
       var isAI = !!drillFeedback;
-      body = chunkLinesHtml(q, 'ja', 'var(--color-neutral-100)') + chunkLinesHtml(q, 'en', 'var(--color-accent-300)')
+      body = chunkLinesHtml(q, 'ja', 'var(--color-neutral-100)') + sceneLineHtml(q) + chunkLinesHtml(q, 'en', 'var(--color-accent-300)')
         + explanationBlockHtml(q)
         + (isAI ? aiFeedbackHtml(drillFeedback) : '')
         + (isAI
