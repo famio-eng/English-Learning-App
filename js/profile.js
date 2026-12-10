@@ -120,7 +120,7 @@
     var level = localStorage.getItem('onb_level') || (S.profile && S.profile.level) || '未設定';
 
     var html = '<div style="font-weight:600;font-size:24px">マイページ</div>';
-    html += '<div style="background:var(--color-neutral-800);border:1px solid var(--color-neutral-700);border-radius:var(--radius-md);overflow:hidden">'
+    html += '<div style="background:var(--color-neutral-800);border:1px solid var(--color-neutral-700);border-radius:var(--radius-md);overflow:hidden;flex-shrink:0">'
       + rowHtml('表示名', userName)
       + rowHtml('現在のレベル', level)
       + rowHtml('次の旅行予定', (S.profile && S.profile.nextTrip) || '未設定')
